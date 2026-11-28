@@ -1,0 +1,115 @@
+package io.github.chuck852.linksonda.storage
+
+import io.github.chuck852.linksonda.domain.NetworkId
+import io.github.chuck852.linksonda.domain.ProbeContext
+import io.github.chuck852.linksonda.domain.ProbeFreshness
+import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
+import io.github.chuck852.linksonda.domain.ProbeHistoryState
+import io.github.chuck852.linksonda.domain.ProbeKey
+import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProbeState
+import io.github.chuck852.linksonda.domain.ProbeStatus
+import io.github.chuck852.linksonda.domain.SkipReason
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+
+/** Room-backed read model: exact [ProbeKey] and network, with pre-network skips kept separate. */
+class RoomProbeHistoryRepository(
+    private val database: LinkSondaDatabase,
+) : ProbeHistoryRepository {
+    private val resultDao = database.probeResultDao()
+
+    override fun observeState(
+        keys: Set<ProbeKey>,
+        networkId: NetworkId?,
+        includeNetworkless: Boolean,
+    ): Flow<Map<ProbeKey, ProbeHistoryState>> {
+        if (keys.isEmpty()) return flowOf(emptyMap())
+        return combine(keys.map { key -> observeState(key, networkId, includeNetworkless) }) { states ->
+            states.associateBy { it.current.context.probe }
+        }
+    }
+
+    override fun observeRecent(
+        key: ProbeKey,
+        networkId: NetworkId?,
+        includeNetworkless: Boolean,
+        limit: Int,
+    ): Flow<List<ProbeResult>> =
+        observeRows(key, networkId, includeNetworkless)
+            // shortcut: merged in memory; add a DAO LIMIT query if per-key history outgrows retention.
+            .map { rows -> rows.sortedByDescending { it.recordedAt }.take(limit.coerceAtLeast(0)) }
+
+    private fun observeState(
+        key: ProbeKey,
+        networkId: NetworkId?,
+        includeNetworkless: Boolean,
+    ): Flow<ProbeHistoryState> {
+        val current = observeRows(key, networkId, includeNetworkless = false)
+        if (networkId == null || !includeNetworkless) {
+            return current.map { rows -> historyState(key, networkId, rows, networklessSkipped = null) }
+        }
+        val networkless = observeRows(key, networkId = null, includeNetworkless = false)
+            .map { rows ->
+                rows.filterIsInstance<ProbeResult.Skipped>()
+                    .filter { it.context.networkId == null && it.reason in PRE_NETWORK_SKIP_REASONS }
+                    .maxByOrNull { it.recordedAt }
+            }
+        return combine(current, networkless) { rows, skipped ->
+            historyState(key, networkId, rows, skipped)
+        }
+    }
+
+    private fun observeRows(
+        key: ProbeKey,
+        networkId: NetworkId?,
+        includeNetworkless: Boolean,
+    ): Flow<List<ProbeResult>> {
+        val current = rows(key, networkId)
+        // With no current network the networkless rows are the current set, so they must not be added twice.
+        if (networkId == null || !includeNetworkless) return current
+        return combine(current, rows(key, networkId = null)) { currentRows, networklessRows ->
+            currentRows + networklessRows
+        }
+    }
+
+    private fun rows(key: ProbeKey, networkId: NetworkId?): Flow<List<ProbeResult>> =
+        resultDao.observe(key.id.value, key.revision.value, networkId?.value)
+            .map { rows -> rows.map { it.result } }
+
+    private fun historyState(
+        key: ProbeKey,
+        networkId: NetworkId?,
+        currentRows: List<ProbeResult>,
+        networklessSkipped: ProbeResult.Skipped?,
+    ): ProbeHistoryState {
+        val completed = currentRows.filterIsInstance<ProbeResult.Completed>().maxByOrNull { it.recordedAt }
+        val skipped = currentRows.filterIsInstance<ProbeResult.Skipped>().maxByOrNull { it.recordedAt }
+        return ProbeHistoryState(
+            current = ProbeState(
+                context = ProbeContext(key, networkId),
+                status = completed.toStatus(),
+                lifecycle = ProbeLifecycle.IDLE,
+                freshness = if (completed == null) ProbeFreshness.MISSING else ProbeFreshness.FRESH,
+                lastCompleted = completed,
+                lastSkipped = skipped,
+            ),
+            networklessSkipped = networklessSkipped,
+        )
+    }
+
+    private fun ProbeResult.Completed?.toStatus(): ProbeStatus = when (this?.outcome) {
+        is ProbeOutcome.Matched -> ProbeStatus.UP
+        is ProbeOutcome.Failed -> ProbeStatus.DOWN
+        is ProbeOutcome.Inconclusive, is ProbeOutcome.Restricted -> ProbeStatus.PENDING
+        null -> ProbeStatus.UNKNOWN
+    }
+
+    private companion object {
+        val PRE_NETWORK_SKIP_REASONS = setOf(SkipReason.UNSUPPORTED, SkipReason.NO_NETWORK)
+    }
+}

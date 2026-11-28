@@ -6,7 +6,11 @@ import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeGroup
+import io.github.chuck852.linksonda.domain.ProbeHistoryState
+import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeState
 import io.github.chuck852.linksonda.domain.ProbeStatus
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
@@ -15,38 +19,52 @@ import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
 import io.github.chuck852.linksonda.ui.overview.ProfileUiSummary
+import java.time.Instant
+import kotlin.time.Duration
 
 const val UNGROUPED_GROUP_ID = "__ungrouped"
 
 /**
- * Read-only projection of a stored profile. Results stay UNKNOWN/MISSING: this build has no
- * connected engine and must not show demo values in production.
+ * Read-only projection of a stored profile. Every probe starts as UNKNOWN/MISSING; a result is
+ * shown only when the history repository has one for the exact probe revision and network.
  */
-fun MonitoringProfile.toOverviewUiState(ungroupedGroupName: String): OverviewUiState {
+fun MonitoringProfile.toOverviewUiState(
+    ungroupedGroupName: String,
+    history: Map<ProbeKey, ProbeHistoryState> = emptyMap(),
+    running: Set<ProbeKey> = emptySet(),
+    now: Instant = Instant.now(),
+): OverviewUiState {
     val configs = preset.probes.associateBy { it.id }
     val assigned = mutableSetOf<io.github.chuck852.linksonda.domain.ProbeId>()
     val groups = mutableListOf<GroupUiSummary>()
     val probes = mutableListOf<ProbeListItem>()
 
     for (group in this.groups) {
-        addGroup(group, configs, assigned, groups, probes)
+        addGroup(group, configs, assigned, groups, probes, history, running, schedule.interval, now)
     }
     val ungrouped = preset.probes.filterNot { it.id in assigned }
     if (ungrouped.isNotEmpty()) {
-        val group = GroupUiSummary(
+        val group = groupSummary(
             id = UNGROUPED_GROUP_ID,
             name = ungroupedGroupName,
-            status = AggregateStatus.UNKNOWN,
-            availableProbes = 0,
-            totalProbes = ungrouped.size,
+            states = ungrouped.map { it.historyState(history[it.key], running, schedule.interval, now) },
         )
         groups += group
         probes += ungrouped.map { config ->
-            ProbeListItem(config, config.unknownState(), group.id, group.name)
+            ProbeListItem(
+                config,
+                config.historyState(history[config.key], running, schedule.interval, now),
+                group.id,
+                group.name,
+            )
         }
     }
     return OverviewUiState(
-        monitoring = OverviewMonitoring.NOT_CONFIGURED,
+        monitoring = if (running.isEmpty()) {
+            OverviewMonitoring.NOT_CONFIGURED
+        } else {
+            OverviewMonitoring.RUNNING
+        },
         activeProfile = ProfileUiSummary(
             id = id.value,
             name = name,
@@ -54,7 +72,7 @@ fun MonitoringProfile.toOverviewUiState(ungroupedGroupName: String): OverviewUiS
         ),
         groups = groups,
         probes = probes,
-        manualCheck = ManualCheckState.UNAVAILABLE,
+        manualCheck = if (running.isEmpty()) ManualCheckState.IDLE else ManualCheckState.RUNNING,
         isDemo = false,
     )
 }
@@ -65,26 +83,76 @@ private fun addGroup(
     assigned: MutableSet<io.github.chuck852.linksonda.domain.ProbeId>,
     groups: MutableList<GroupUiSummary>,
     probes: MutableList<ProbeListItem>,
+    history: Map<ProbeKey, ProbeHistoryState>,
+    running: Set<ProbeKey>,
+    interval: Duration,
+    now: Instant,
 ) {
     val members = group.probeIds.mapNotNull(configs::get).filter { it.id !in assigned }
     if (members.isEmpty()) return
-    val summary = GroupUiSummary(
-        id = group.name,
-        name = group.name,
-        status = AggregateStatus.UNKNOWN,
-        availableProbes = 0,
-        totalProbes = members.size,
-    )
+    val states = members.map { it.historyState(history[it.key], running, interval, now) }
+    val summary = groupSummary(group.name, group.name, states)
     groups += summary
-    probes += members.map { config ->
+    probes += members.mapIndexed { index, config ->
         assigned += config.id
-        ProbeListItem(config, config.unknownState(), summary.id, summary.name)
+        ProbeListItem(config, states[index], summary.id, summary.name)
     }
 }
 
-private fun ProbeConfig.unknownState(): ProbeState = ProbeState(
-    context = ProbeContext(key, null),
-    status = ProbeStatus.UNKNOWN,
-    lifecycle = ProbeLifecycle.IDLE,
-    freshness = ProbeFreshness.MISSING,
-)
+private fun groupSummary(
+    id: String,
+    name: String,
+    states: List<ProbeState>,
+): GroupUiSummary {
+    val available = states.count { it.status == ProbeStatus.UP }
+    val status = when {
+        states.all { it.status == ProbeStatus.UNKNOWN } -> AggregateStatus.UNKNOWN
+        states.any { it.status == ProbeStatus.DOWN } -> AggregateStatus.UNAVAILABLE
+        available == states.size -> AggregateStatus.AVAILABLE
+        else -> AggregateStatus.PARTIAL
+    }
+    return GroupUiSummary(
+        id = id,
+        name = name,
+        status = status,
+        availableProbes = available,
+        totalProbes = states.size,
+    )
+}
+
+private fun ProbeConfig.historyState(
+    history: ProbeHistoryState?,
+    running: Set<ProbeKey>,
+    interval: Duration,
+    now: Instant,
+): ProbeState {
+    val current = history?.current
+    val completed = current?.lastCompleted
+    val skipped = if (completed != null) {
+        current.lastSkipped
+    } else {
+        listOfNotNull(current?.lastSkipped, history?.networklessSkipped)
+            .maxByOrNull { it.recordedAt }
+    }
+    val context = completed?.context ?: skipped?.context ?: ProbeContext(key, null)
+    val status = when (val outcome = completed?.outcome) {
+        null -> ProbeStatus.UNKNOWN
+        ProbeOutcome.Matched -> ProbeStatus.UP
+        is ProbeOutcome.Failed -> ProbeStatus.DOWN
+        is ProbeOutcome.Inconclusive, is ProbeOutcome.Restricted -> ProbeStatus.PENDING
+    }
+    val freshness = when {
+        completed == null -> ProbeFreshness.MISSING
+        java.time.Duration.between(completed.recordedAt, now).seconds <= interval.inWholeSeconds * 2 ->
+            ProbeFreshness.FRESH
+        else -> ProbeFreshness.STALE
+    }
+    return ProbeState(
+        context = context,
+        status = status,
+        lifecycle = if (key in running) ProbeLifecycle.RUNNING else ProbeLifecycle.IDLE,
+        freshness = freshness,
+        lastCompleted = completed,
+        lastSkipped = skipped,
+    )
+}

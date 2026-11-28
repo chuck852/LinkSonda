@@ -94,6 +94,12 @@ The resolver hostname is bootstrapped through the shared bounded resolver with s
 
 All tests use controlled loopback HTTPS/TLS DNS servers and generated certificates. No `INTERNET`, production UI or public endpoint is enabled; no release/versioning or Room schema change. See [network transports](NETWORK.md).
 
+## Manual execution and history — public #23 (UI stage)
+
+The app-scoped `ProbeExecutionCoordinator` owns execution jobs. One network snapshot is captured per run, retry or test; every outcome is saved, including `UNSUPPORTED` and `NO_NETWORK` skips that have no network. Manual profile runs use `MonitoringProfile.schedule.maxConcurrentProbes`; duplicate in-flight probe keys are rejected. Cancellation saves nothing and is not an error. A test runs through the same gateway but saves nothing. Errors stay explicit and never become a synthetic DOWN result.
+
+`RoomProbeHistoryRepository` reads history by exact `ProbeKey` (ID and revision) and network. Current-network results are separate from the optional networkless pre-execution skip. The projection shows `Matched` as UP, `Failed` as DOWN, `Inconclusive`/`Restricted` as PENDING and skipped-only as UNKNOWN; skipped or restricted results are never DOWN. Freshness is FRESH up to twice the profile interval and STALE after that. Overview, details, retry, cancel, editor test and recent history are wired to the UI boundary; production callbacks stay null until the network execution service and shared admission controller are connected.
+
 ## Planned components
 
 - UI presents probe results, their age and context, monitoring controls, and local history.
