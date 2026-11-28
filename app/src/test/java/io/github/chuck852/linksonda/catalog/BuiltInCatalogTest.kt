@@ -4,6 +4,7 @@ import io.github.chuck852.linksonda.domain.ProbeRequest.DirectDns
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverHttps
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverTls
 import io.github.chuck852.linksonda.domain.DnsTransport
+import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -65,7 +66,11 @@ class BuiltInCatalogTest {
                 entry["blockedRegions"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty(),
                 target.blockedRegions,
             )
-            if (target.approval == CatalogApproval.DISABLED) {
+            assertEquals(target.approval, target.identity.approval)
+            assertEquals(target.limits, target.identity.limits)
+            assertEquals(target.targetKey, target.identity.allowedTargets.single())
+            assertEquals(target.protocol, target.identity.allowedProtocols.single().name)
+            if (target.approval == ProbeEndpointApproval.DISABLED) {
                 assertNull(target.config)
                 assertFalse(target.exposed)
             } else {
@@ -78,7 +83,7 @@ class BuiltInCatalogTest {
     fun exposesOnlyManualApprovedPresetsOutsideQuad9() {
         val exposed = BuiltInCatalog.targets.filter(CatalogTarget::exposed)
         assertEquals(11, exposed.size)
-        assertTrue(exposed.all { it.approval == CatalogApproval.MANUAL_ONLY })
+        assertTrue(exposed.all { it.approval == ProbeEndpointApproval.MANUAL_ONLY })
         assertTrue(exposed.none { it.blockedRegions.isNotEmpty() })
         assertTrue(exposed.none { it.catalogId.startsWith("quad9-") })
         assertEquals(
