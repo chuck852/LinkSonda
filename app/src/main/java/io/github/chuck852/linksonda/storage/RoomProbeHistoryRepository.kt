@@ -39,10 +39,11 @@ class RoomProbeHistoryRepository(
         networkId: NetworkId?,
         includeNetworkless: Boolean,
         limit: Int,
-    ): Flow<List<ProbeResult>> =
-        observeRows(key, networkId, includeNetworkless)
-            // shortcut: merged in memory; add a DAO LIMIT query if per-key history outgrows retention.
-            .map { rows -> rows.sortedByDescending { it.recordedAt }.take(limit.coerceAtLeast(0)) }
+    ): Flow<List<ProbeResult>> {
+        val safeLimit = limit.coerceAtLeast(0)
+        return observeRows(key, networkId, includeNetworkless, safeLimit)
+            .map { rows -> rows.sortedByDescending { it.recordedAt }.take(safeLimit) }
+    }
 
     private fun observeState(
         key: ProbeKey,
@@ -68,18 +69,24 @@ class RoomProbeHistoryRepository(
         key: ProbeKey,
         networkId: NetworkId?,
         includeNetworkless: Boolean,
+        limit: Int? = null,
     ): Flow<List<ProbeResult>> {
-        val current = rows(key, networkId)
+        val current = rows(key, networkId, limit)
         // With no current network the networkless rows are the current set, so they must not be added twice.
         if (networkId == null || !includeNetworkless) return current
-        return combine(current, rows(key, networkId = null)) { currentRows, networklessRows ->
+        return combine(current, rows(key, networkId = null, limit)) { currentRows, networklessRows ->
             currentRows + networklessRows
         }
     }
 
-    private fun rows(key: ProbeKey, networkId: NetworkId?): Flow<List<ProbeResult>> =
-        resultDao.observe(key.id.value, key.revision.value, networkId?.value)
-            .map { rows -> rows.map { it.result } }
+    private fun rows(key: ProbeKey, networkId: NetworkId?, limit: Int? = null): Flow<List<ProbeResult>> {
+        val entities = if (limit == null) {
+            resultDao.observe(key.id.value, key.revision.value, networkId?.value)
+        } else {
+            resultDao.observeLimited(key.id.value, key.revision.value, networkId?.value, limit)
+        }
+        return entities.map { rows -> rows.map { it.result } }
+    }
 
     private fun historyState(
         key: ProbeKey,

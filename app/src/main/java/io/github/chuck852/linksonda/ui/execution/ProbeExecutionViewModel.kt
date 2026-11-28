@@ -16,10 +16,10 @@ class ProbeExecutionViewModel(
 ) : ViewModel() {
     val state = coordinator.state
 
-    fun run(profile: MonitoringProfile, mode: ProbeMode = ProbeMode.MANUAL) =
+    fun run(profile: MonitoringProfile, mode: ProbeMode) =
         coordinator.run(profile, mode)
 
-    fun retry(config: ProbeConfig, mode: ProbeMode = ProbeMode.MANUAL) =
+    fun retry(config: ProbeConfig, mode: ProbeMode) =
         coordinator.retry(config, mode)
 
     fun cancel(key: ProbeKey) = coordinator.cancel(key)
@@ -30,6 +30,6 @@ class ProbeExecutionViewModel(
     fun observeState(keys: Set<ProbeKey>): Flow<Map<ProbeKey, ProbeHistoryState>> =
         coordinator.observeState(keys)
 
-    fun observeRecent(key: ProbeKey, limit: Int = 50): Flow<List<ProbeResult>> =
+    fun observeRecent(key: ProbeKey, limit: Int): Flow<List<ProbeResult>> =
         coordinator.observeRecent(key, limit)
 }

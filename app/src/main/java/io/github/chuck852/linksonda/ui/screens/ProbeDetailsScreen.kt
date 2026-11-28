@@ -538,7 +538,7 @@ private fun HistoryCard(history: List<ProbeResult>) {
                 history.take(10).forEach { result ->
                     Column(verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall)) {
                         Text(
-                            text = result.recordedAt.toString(),
+                            text = result.recordedAt.display(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

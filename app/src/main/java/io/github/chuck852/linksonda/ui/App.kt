@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,6 +101,8 @@ import io.github.chuck852.linksonda.ui.screens.SettingsScreen
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterUiState
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatus
+import java.time.Instant
+import kotlinx.coroutines.delay
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
 import java.util.Locale
@@ -127,12 +130,19 @@ fun LinkSondaApp(
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+    val now by produceState(initialValue = Instant.now()) {
+        while (true) {
+            delay(30_000)
+            value = Instant.now()
+        }
+    }
     val currentOverview = remember(
         overviewState,
         activeStoredProfile,
         ungroupedGroupName,
         executionHistory,
         executionState?.running,
+        now,
     ) {
         if (overviewState.isDemo) {
             overviewState
@@ -141,6 +151,7 @@ fun LinkSondaApp(
                 ungroupedGroupName,
                 executionHistory,
                 executionState?.running ?: emptySet(),
+                now,
             ) ?: OverviewUiState.Empty
         }
     }
@@ -209,6 +220,9 @@ fun LinkSondaApp(
         val profileEditorStateHolder = rememberSaveableStateHolder()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+        LaunchedEffect(executionState?.errors) {
+            executionState?.errors?.values?.firstOrNull()?.let { snackbarHostState.showSnackbar(it) }
+        }
         var editorBusy by remember { mutableStateOf(false) }
         var profileEditorBusy by remember { mutableStateOf(false) }
         var editorStatus by remember { mutableStateOf<ProbeEditorStatus?>(null) }

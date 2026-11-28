@@ -194,6 +194,48 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
+    fun secondRunBeforeCaptureFinishesIsRejected() {
+        val probe = config("slow-capture")
+        provider.captureGate = CompletableDeferred()
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+
+        assertEquals(1, provider.captures)
+        provider.captureGate?.complete(Unit)
+        runBlocking { awaitIdle(coordinator) }
+        assertEquals(1, gateway.calls.size)
+        assertEquals(1, results.saved.size)
+    }
+
+    @Test
+    fun captureFailureRecordsAnErrorForEveryProfileKeyWithoutStartingThem() {
+        val first = config("capture-failure-1")
+        val second = config("capture-failure-2")
+        provider.captureFailure = IllegalStateException("network provider boom")
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(first, second)), ProbeMode.MANUAL)
+
+        runBlocking {
+            withTimeout(5_000) {
+                coordinator.state.first { it.errors.isNotEmpty() }
+            }
+        }
+        assertEquals(
+            setOf(first.key, second.key),
+            coordinator.state.value.errors.keys,
+        )
+        assertEquals("network provider boom", coordinator.state.value.errors[first.key])
+        assertTrue(coordinator.state.value.running.isEmpty())
+        assertTrue(gateway.calls.isEmpty())
+        assertTrue(results.saved.isEmpty())
+    }
+
+    @Test
     fun runHonorsProfileConcurrencyLimit() {
         val probes = (1..5).map { config("probe-$it") }
         val gate = CompletableDeferred<Unit>()
@@ -363,9 +405,13 @@ class ProbeExecutionCoordinatorTest {
     private class FakeNetworkProvider(initial: NetworkSnapshot?) : NetworkSnapshotProvider {
         override val current = MutableStateFlow(initial)
         var captures = 0
+        var captureFailure: Throwable? = null
+        var captureGate: CompletableDeferred<Unit>? = null
 
         override suspend fun capture(): NetworkSnapshot? {
             captures++
+            captureGate?.await()
+            captureFailure?.let { throw it }
             return current.value
         }
     }

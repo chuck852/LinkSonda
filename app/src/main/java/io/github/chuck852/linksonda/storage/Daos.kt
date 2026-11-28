@@ -101,6 +101,17 @@ interface ProbeResultDao {
         networkId: String?,
     ): Flow<List<ProbeResultEntity>>
 
+    @Query(
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+            "AND network_id IS :networkId ORDER BY recorded_at DESC LIMIT :limit",
+    )
+    fun observeLimited(
+        probeId: String,
+        revision: Long,
+        networkId: String?,
+        limit: Int,
+    ): Flow<List<ProbeResultEntity>>
+
     @Insert
     suspend fun insert(result: ProbeResultEntity): Long
 

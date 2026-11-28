@@ -128,7 +128,9 @@ class ProfileOverviewTest {
         assertEquals(ProbeFreshness.FRESH, item.freshness)
         assertEquals(ProbeLifecycle.RUNNING, item.state.lifecycle)
         assertEquals(ManualCheckState.RUNNING, state.manualCheck)
-        assertEquals(OverviewMonitoring.RUNNING, state.monitoring)
+        assertEquals(OverviewMonitoring.NOT_CONFIGURED, state.monitoring)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
     }
 
     @Test

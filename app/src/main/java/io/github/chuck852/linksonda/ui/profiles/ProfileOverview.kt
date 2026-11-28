@@ -16,6 +16,8 @@ import io.github.chuck852.linksonda.domain.ProbeStatus
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.ui.overview.GroupUiSummary
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
+import io.github.chuck852.linksonda.ui.overview.NetworkUiSummary
+import io.github.chuck852.linksonda.ui.overview.OverviewFreshness
 import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
 import io.github.chuck852.linksonda.ui.overview.ProfileUiSummary
@@ -59,12 +61,29 @@ fun MonitoringProfile.toOverviewUiState(
             )
         }
     }
+    val latestCompleted = probes.mapNotNull { it.lastCompleted }.maxByOrNull { it.recordedAt }
+    val lastUpdatedSecondsAgo = latestCompleted?.let {
+        java.time.Duration.between(it.recordedAt, now).seconds.coerceAtLeast(0)
+    }
+    val aggregateStatus = when {
+        probes.isEmpty() || probes.all { it.status == ProbeStatus.UNKNOWN } -> AggregateStatus.UNKNOWN
+        probes.any { it.status == ProbeStatus.DOWN } -> AggregateStatus.UNAVAILABLE
+        probes.all { it.status == ProbeStatus.UP } -> AggregateStatus.AVAILABLE
+        else -> AggregateStatus.PARTIAL
+    }
+    val freshness = when {
+        lastUpdatedSecondsAgo == null -> OverviewFreshness.MISSING
+        lastUpdatedSecondsAgo <= schedule.interval.inWholeSeconds * 2 -> OverviewFreshness.FRESH
+        else -> OverviewFreshness.STALE
+    }
     return OverviewUiState(
-        monitoring = if (running.isEmpty()) {
-            OverviewMonitoring.NOT_CONFIGURED
-        } else {
-            OverviewMonitoring.RUNNING
-        },
+        aggregateStatus = aggregateStatus,
+        freshness = freshness,
+        lastUpdatedSecondsAgo = lastUpdatedSecondsAgo,
+        monitoring = OverviewMonitoring.NOT_CONFIGURED,
+        network = NetworkUiSummary(
+            contextKnown = latestCompleted?.context?.networkId != null,
+        ),
         activeProfile = ProfileUiSummary(
             id = id.value,
             name = name,
@@ -128,12 +147,8 @@ private fun ProbeConfig.historyState(
 ): ProbeState {
     val current = history?.current
     val completed = current?.lastCompleted
-    val skipped = if (completed != null) {
-        current.lastSkipped
-    } else {
-        listOfNotNull(current?.lastSkipped, history?.networklessSkipped)
-            .maxByOrNull { it.recordedAt }
-    }
+    val skipped = listOfNotNull(current?.lastSkipped, history?.networklessSkipped)
+        .maxByOrNull { it.recordedAt }
     val context = completed?.context ?: skipped?.context ?: ProbeContext(key, null)
     val status = when (val outcome = completed?.outcome) {
         null -> ProbeStatus.UNKNOWN

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -47,6 +48,7 @@ class ProbeExecutionCoordinator(
     private val progress = MutableStateFlow(Progress())
     private val jobsLock = Any()
     private val jobs = mutableMapOf<ProbeKey, Job>()
+    private val launchGate = Mutex()
 
     val state: StateFlow<ProbeExecutionState> =
         combine(network.current, progress) { snapshot, current ->
@@ -62,25 +64,59 @@ class ProbeExecutionCoordinator(
         )
 
     fun run(profile: MonitoringProfile, mode: ProbeMode) {
+        if (!launchGate.tryLock()) return
+        val keys = profile.preset.probes.map { it.key }
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         scope.launch {
-            val captured = network.capture()
-            profile.preset.probes.forEach { config ->
-                start(config, mode, semaphore, captured)
+            try {
+                val capture = captureOrRecord(keys) as? CaptureResult.Captured ?: return@launch
+                profile.preset.probes.forEach { config ->
+                    start(config, mode, semaphore, capture.snapshot)
+                }
+            } finally {
+                launchGate.unlock()
             }
         }
     }
 
     fun retry(config: ProbeConfig, mode: ProbeMode) {
+        if (!launchGate.tryLock()) return
         scope.launch {
-            val captured = network.capture()
-            start(config, mode, semaphore = null, captured = captured)
+            try {
+                val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
+                start(config, mode, semaphore = null, captured = capture.snapshot)
+            } finally {
+                launchGate.unlock()
+            }
         }
     }
 
     fun cancel(key: ProbeKey) {
-        synchronized(jobsLock) { jobs[key] }?.cancel()
+        val job = synchronized(jobsLock) {
+            jobs.remove(key)?.also {
+                progress.update { progress -> progress.copy(running = progress.running - key) }
+            }
+        }
+        job?.cancel()
     }
+
+    private sealed interface CaptureResult {
+        data class Captured(val snapshot: NetworkSnapshot?) : CaptureResult
+        data object Failed : CaptureResult
+    }
+
+    private suspend fun captureOrRecord(keys: Collection<ProbeKey>): CaptureResult =
+        try {
+            CaptureResult.Captured(network.capture())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            val message = error.displayMessage()
+            progress.update { current ->
+                current.copy(errors = current.errors + keys.associateWith { message })
+            }
+            CaptureResult.Failed
+        }
 
     suspend fun test(config: ProbeConfig): ProbeExecutionOutcome {
         val captured = network.capture()
