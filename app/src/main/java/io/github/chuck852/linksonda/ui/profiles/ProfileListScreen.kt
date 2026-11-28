@@ -61,6 +61,7 @@ fun ProfileListScreen(
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showBuiltIn by rememberSaveable { mutableStateOf(false) }
     val pendingDelete = profiles.firstOrNull { it.id.value == pendingDeleteId }
 
     LazyColumn(
@@ -68,7 +69,29 @@ fun ProfileListScreen(
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
-        item { SectionHeader(stringResource(R.string.profile_builtin_title)) }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeader(stringResource(R.string.profile_builtin_title))
+                if (builtInPresets.isNotEmpty()) {
+                    TextButton(onClick = { showBuiltIn = !showBuiltIn }) {
+                        Text(
+                            stringResource(
+                                if (showBuiltIn) {
+                                    R.string.profile_builtin_hide
+                                } else {
+                                    R.string.profile_builtin_show
+                                },
+                                builtInPresets.size,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
         if (builtInPresets.isEmpty()) {
             item {
                 EmptyState(
@@ -76,7 +99,7 @@ fun ProfileListScreen(
                     body = R.string.profile_builtin_empty_body,
                 )
             }
-        } else {
+        } else if (showBuiltIn) {
             items(builtInPresets, key = { it.catalogId }) { target ->
                 BuiltInPresetCard(target = target, onCopy = { onCopyPreset(target) })
             }

@@ -420,6 +420,8 @@
     <string name="checks_open_profiles">Open profiles</string>
 
     <string name="profile_builtin_title">Built-in presets</string>
+    <string name="profile_builtin_show">Show presets (%1$d)</string>
+    <string name="profile_builtin_hide">Hide presets</string>
     <string name="profile_builtin_empty_title">No built-in presets yet</string>
     <string name="profile_builtin_empty_body">No verified manual presets are available in this build.</string>
     <string name="profile_preset_meta">%1$s · %2$s</string>

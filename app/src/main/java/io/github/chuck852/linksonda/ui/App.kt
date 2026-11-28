@@ -300,12 +300,14 @@ fun LinkSondaApp(
         }
         val onCopyBuiltInPreset: (CatalogTarget) -> Unit = preset@{ target ->
             if (onSaveProfile == null || !target.exposed) return@preset
-            val profile = catalogTargetToProfile(
-                target = target,
-                profileId = ProfileId("profile-${UUID.randomUUID()}"),
-            )
             scope.launch {
-                val copied = persistProfile(profile)
+                val profile = runCatching {
+                    catalogTargetToProfile(
+                        target = target,
+                        profileId = ProfileId("profile-${UUID.randomUUID()}"),
+                    )
+                }.getOrNull()
+                val copied = profile != null && persistProfile(profile)
                 snackbarHostState.showSnackbar(
                     if (copied) presetCreatedMessage else presetFailedMessage,
                 )

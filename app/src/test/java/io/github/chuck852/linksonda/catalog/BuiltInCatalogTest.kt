@@ -32,7 +32,8 @@ class BuiltInCatalogTest {
 
     @Test
     fun matchesTheCatalogSource() {
-        assertEquals("2026.11.28", BuiltInCatalog.version)
+        val document = Json.parseToJsonElement(source.readText()).jsonObject
+        assertEquals(document.getValue("catalogVersion").jsonPrimitive.content, BuiltInCatalog.version)
         assertEquals(
             entries.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet(),
             BuiltInCatalog.targets.map { it.catalogId }.toSet(),
@@ -60,6 +61,10 @@ class BuiltInCatalogTest {
                 entry.getValue("expectedResponse").jsonPrimitive.content,
                 target.expectedResponse,
             )
+            assertEquals(
+                entry["blockedRegions"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty(),
+                target.blockedRegions,
+            )
             if (target.approval == CatalogApproval.DISABLED) {
                 assertNull(target.config)
                 assertFalse(target.exposed)
@@ -74,6 +79,7 @@ class BuiltInCatalogTest {
         val exposed = BuiltInCatalog.targets.filter(CatalogTarget::exposed)
         assertEquals(11, exposed.size)
         assertTrue(exposed.all { it.approval == CatalogApproval.MANUAL_ONLY })
+        assertTrue(exposed.none { it.blockedRegions.isNotEmpty() })
         assertTrue(exposed.none { it.catalogId.startsWith("quad9-") })
         assertEquals(
             setOf(
@@ -113,6 +119,29 @@ class BuiltInCatalogTest {
         assertEquals("one.one.one.one", dot.resolver.host)
         assertEquals(853, dot.resolver.port)
         assertEquals("one.one.one.one", dot.serverName)
+
+        BuiltInCatalog.exposedTargets.forEach { target ->
+            val config = target.config ?: error("missing config for ${target.catalogId}")
+            val host = target.address.substringBefore(':')
+            when (target.protocol) {
+                "DNS_UDP" -> {
+                    val request = config.request as DirectDns
+                    assertEquals(host, request.resolver.host)
+                    assertEquals(53, request.resolver.port)
+                    assertEquals(DnsTransport.UDP, request.transport)
+                }
+                "DOT" -> {
+                    val request = config.request as DnsOverTls
+                    assertEquals(host, request.resolver.host)
+                    assertEquals(853, request.resolver.port)
+                }
+                "DOH" -> assertEquals(
+                    target.address,
+                    (config.request as DnsOverHttps).resolver.toString(),
+                )
+                else -> error("unexpected exposed protocol ${target.protocol}")
+            }
+        }
     }
 
     @Test

@@ -10,7 +10,7 @@ Documentation review was completed on 2026-11-28. No diagnostic probe or load te
 
 - Technical reachability is not permission. A successful response, the absence of a `429`, or a public "status" page does not authorize automated monitoring.
 - Only official owner documentation is evidence. Third-party blogs and independent availability probes are not permission.
-- No endpoint in this catalog is activated by this change. The app's built-in catalog remains empty until #22 integrates the approved subset.
+- No endpoint in this catalog is activated by this change. #22 exposes only the 11 verified `MANUAL_ONLY` DNS presets; Quad9 remains region-gated, and `DISABLED`/`UNVERIFIED` entries are not runnable.
 - No load test, burst test or automated diagnostic probe was sent to a third-party service during this verification. Source pages were fetched only to read terms and documentation, as disclosed above.
 - The safe default is `DISABLED`. Unknown permission is not permission.
 
@@ -130,4 +130,4 @@ Budget: at most 12 DNS queries per day; no direct HTTP or HTTPS page requests (D
 - A catalog entry changes status only with a dated official source and a recorded decision. The verification date is not an expiry date; re-check terms before each release.
 - The catalog is versioned with the app. A problematic target can be disabled by an app update; there is no remote configuration or backend.
 - Promotion to `BACKGROUND_APPROVED` requires an explicit owner statement or an official terms page that clearly permits unattended third-party monitoring at the proposed rate. Technical availability alone is never enough.
-- The empty built-in catalog is intentional until #22 integrates only the approved subset.
+- The app exposes only the approved manual subset (Cloudflare, OpenDNS, Google, Yandex DNS); Quad9 is region-gated until #22 supplies a France gate. `DISABLED` and `UNVERIFIED` entries remain non-runnable.

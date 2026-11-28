@@ -47,6 +47,7 @@ data class CatalogTarget(
     val approval: CatalogApproval,
     val limits: CatalogLimits,
     val regionGroup: String,
+    val blockedRegions: Set<String> = emptySet(),
     val expectedResponse: String,
     val targetKey: String,
     val config: ProbeConfig?,
@@ -60,6 +61,7 @@ data class CatalogTarget(
         require(admissionGroup.isNotBlank())
         require(targetKey.isNotBlank())
         require(!exposed || (config != null && approval == CatalogApproval.MANUAL_ONLY))
+        require(!exposed || blockedRegions.isEmpty())
     }
 }
 
@@ -127,6 +129,7 @@ object BuiltInCatalog {
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "DNS response with matching transaction ID and question; NOERROR plus a valid A/AAAA answer for the canonical control name; NXDOMAIN only for a deliberately non-existent name.",
             config = dnsUdp("quad9-dns-udp", "9.9.9.9", 53),
             exposed = false,
@@ -142,6 +145,7 @@ object BuiltInCatalog {
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "DNS response with matching transaction ID and question; NOERROR plus a valid A/AAAA answer for the canonical control name; NXDOMAIN only for a deliberately non-existent name.",
             config = dnsOverTls("quad9-dns-dot", "dns.quad9.net", 853),
             exposed = false,
@@ -157,6 +161,7 @@ object BuiltInCatalog {
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "HTTP/2 200 with application/dns-message and a valid DNS answer; HTTP/1.1 is retired. Redirects are not followed.",
             config = dnsOverHttps("quad9-dns-doh", "https://dns.quad9.net/dns-query"),
             exposed = false,
@@ -295,6 +300,7 @@ private fun target(
     endpointDailyLimit: Int,
     groupDailyLimit: Int,
     regionGroup: String,
+    blockedRegions: Set<String> = emptySet(),
     expectedResponse: String,
     config: ProbeConfig?,
     exposed: Boolean,
@@ -311,6 +317,7 @@ private fun target(
         groupDailyLimit = groupDailyLimit,
     ),
     regionGroup = regionGroup,
+    blockedRegions = blockedRegions,
     expectedResponse = expectedResponse,
     targetKey = "$protocol:$address",
     config = config,
