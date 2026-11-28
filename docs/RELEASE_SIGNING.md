@@ -200,9 +200,24 @@ After creating the draft, download its assets again and repeat the checksum and 
 
 `prepare-release.sh --unsigned-apk` is only for local testing and recovery rehearsal. It refuses a commit on `origin/main` and a tag that already exists on `origin`, marks `release.json` with `"testOnly": true`, and never prints a publish command. Test bundles must not be uploaded to GitHub Releases.
 
-Official releases always use the CI-artifact mode shown in section 4.
+Official releases always use the CI-artifact mode shown in section 5.
 
-## 7. Recovery and residual risk
+## 7. Production-key local update test
+
+On 2026-11-28 the permanent production key signed two local test-only release builds from the same code line:
+
+| Version | versionCode | Tag | Signed APK SHA-256 |
+|---|---:|---|---|
+| `0.2.1-local.1` | 3 | `v0.2.1-local.1` | `d0642a3b83c515a0ce2c25da4416f4767205a438fd9b79bc965ede07225a9dad` |
+| `0.2.2-local.2` | 4 | `v0.2.2-local.2` | `3eedc3f1d9c26fd0086c7cc44c39e21c43774a8e577a51c7b63773634faa9e4f` |
+
+Both bundles passed `SHA256SUMS` and `apksigner verify`: exactly one signer, APK Signature Scheme v2 and v3, signer certificate SHA-256 `e06706698c5ff19d5be3fe78087f0373555faa20045dc3be578babe931108d90`. Their `release.json` has `testOnly: true`, `applicationId=io.github.chuck852.linksonda`, `minSdk=26`, and APK name, size and checksum matching the files.
+
+On the dedicated API 36 emulator, v3 was installed first. A profile, an HTTP check, the active-profile selection, a non-default color mode and two controlled `Skipped` history rows were stored. Then v4 was installed with `adb install -r`. Room data and DataStore were byte-identical before and after the update, including the profile, check, active profile and both history rows.
+
+These are local acceptance artifacts only. They were not published, no tag or GitHub Release was created, and the builds remain test-only.
+
+## 8. Recovery and residual risk
 
 - **Lost SSD or machine:** restore the keystore from the external HDD copy, verify the fingerprint and test signature as in section 3, then continue. The SSD copy is lost with the machine.
 - **Lost external HDD:** the SSD copy remains on the machine; replace the external backup and test the restore again. This is not off-machine protection.
