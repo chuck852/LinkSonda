@@ -421,7 +421,14 @@
 
     <string name="profile_builtin_title">Built-in presets</string>
     <string name="profile_builtin_empty_title">No built-in presets yet</string>
-    <string name="profile_builtin_empty_body">The built-in endpoint catalog is not populated in this build. Only verified endpoints will be added.</string>
+    <string name="profile_builtin_empty_body">No verified manual presets are available in this build.</string>
+    <string name="profile_preset_meta">%1$s · %2$s</string>
+    <string name="profile_preset_manual">Manual only</string>
+    <string name="profile_preset_interval">No more often than every %1$d s</string>
+    <string name="profile_preset_region">Region: %1$s</string>
+    <string name="profile_preset_use">Use preset</string>
+    <string name="profile_preset_created">Profile created from preset.</string>
+    <string name="profile_preset_failed">The preset could not be copied.</string>
     <string name="profile_user_title">Your profiles</string>
     <plurals name="profile_count">
         <item quantity="one">%1$d profile</item>

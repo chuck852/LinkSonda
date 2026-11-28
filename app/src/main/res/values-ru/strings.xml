@@ -429,7 +429,14 @@
 
     <string name="profile_builtin_title">Встроенные пресеты</string>
     <string name="profile_builtin_empty_title">Встроенных пресетов пока нет</string>
-    <string name="profile_builtin_empty_body">Встроенный каталог endpoints в этой сборке не заполнен. В него попадут только проверенные endpoints.</string>
+    <string name="profile_builtin_empty_body">В этой сборке нет проверенных ручных пресетов.</string>
+    <string name="profile_preset_meta">%1$s · %2$s</string>
+    <string name="profile_preset_manual">Только вручную</string>
+    <string name="profile_preset_interval">Не чаще раза в %1$d с</string>
+    <string name="profile_preset_region">Регион: %1$s</string>
+    <string name="profile_preset_use">Использовать пресет</string>
+    <string name="profile_preset_created">Профиль создан из пресета.</string>
+    <string name="profile_preset_failed">Не удалось скопировать пресет.</string>
     <string name="profile_user_title">Ваши профили</string>
     <plurals name="profile_count">
         <item quantity="one">%1$d профиль</item>
