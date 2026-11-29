@@ -185,7 +185,7 @@ class ProfileOverviewTest {
             tcp.key to ProbeHistoryState(
                 ProbeState(
                     context = failed.context,
-                    status = ProbeStatus.DOWN,
+                    status = ProbeStatus.UNKNOWN,
                     lifecycle = ProbeLifecycle.IDLE,
                     freshness = ProbeFreshness.FRESH,
                     lastCompleted = failed,

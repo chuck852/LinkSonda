@@ -59,6 +59,7 @@ import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
 import io.github.chuck852.linksonda.execution.ProbeExecutionState
 import io.github.chuck852.linksonda.ui.execution.ProbeExecutionActions
 import io.github.chuck852.linksonda.domain.addOrReplaceProbe
@@ -142,6 +143,7 @@ fun LinkSondaApp(
         ungroupedGroupName,
         executionHistory,
         executionState?.running,
+        executionState?.currentNetwork,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -222,17 +224,21 @@ fun LinkSondaApp(
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         var shownExecutionErrors by remember { mutableStateOf(emptySet<String>()) }
+        val executionBusyMessage = stringResource(R.string.execution_busy)
         LaunchedEffect(executionState?.errors) {
             val errors = executionState?.errors.orEmpty()
-            if (errors.isEmpty()) {
-                shownExecutionErrors = emptySet()
-                return@LaunchedEffect
+            val visible = errors.entries.associate { (key, error) ->
+                "$key:$error" to if (error == ProbeExecutionCoordinator.BUSY_ERROR) {
+                    executionBusyMessage
+                } else {
+                    error
+                }
             }
-            val visible = errors.entries.associate { "${it.key}:${it.value}" to it.value }
+            shownExecutionErrors = shownExecutionErrors.intersect(visible.keys)
             val fresh = visible.keys - shownExecutionErrors
-            if (fresh.isNotEmpty()) {
-                shownExecutionErrors += fresh
-                snackbarHostState.showSnackbar(visible.getValue(fresh.first()))
+            for (errorKey in fresh) {
+                shownExecutionErrors += errorKey
+                snackbarHostState.showSnackbar(visible.getValue(errorKey))
             }
         }
         var editorBusy by remember { mutableStateOf(false) }

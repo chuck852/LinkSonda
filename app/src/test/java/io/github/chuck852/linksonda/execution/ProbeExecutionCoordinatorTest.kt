@@ -174,7 +174,7 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
-    fun duplicateInFlightKeyStartsOnlyOnce() {
+    fun secondRunForSameProfileStartsOnlyOnce() {
         val probe = config("duplicate")
         val gate = CompletableDeferred<Unit>()
         val gateway = FakeGateway { config, _ ->
@@ -188,6 +188,10 @@ class ProbeExecutionCoordinatorTest {
 
         assertEquals(1, gateway.calls.size)
         assertEquals(setOf(probe.key), coordinator.state.value.running)
+        assertEquals(
+            "Another manual run is in progress",
+            coordinator.state.value.errors[probe.key],
+        )
 
         gate.complete(Unit)
         runBlocking { awaitIdle(coordinator) }
@@ -234,7 +238,46 @@ class ProbeExecutionCoordinatorTest {
             coordinator.state.value.errors[probe.key],
         )
         gate.complete(Unit)
+        runBlocking {
+            withTimeout(5_000) {
+                coordinator.state.first { it.running.isEmpty() && it.errors.isEmpty() }
+            }
+        }
+        assertEquals(1, results.saved.size)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
         runBlocking { awaitIdle(coordinator) }
+        assertEquals(2, results.saved.size)
+    }
+
+    @Test
+    fun retryWhileSameKeyRunsRecordsBusyAndClearsItWhenRunFinishes() {
+        val probe = config("retry-busy")
+        val gate = CompletableDeferred<Unit>()
+        val gateway = FakeGateway { config, _ ->
+            gate.await()
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        runBlocking {
+            withTimeout(5_000) {
+                while (gateway.calls.isEmpty()) delay(1)
+            }
+        }
+        coordinator.retry(probe, ProbeMode.MANUAL)
+        assertEquals(
+            "Another manual run is in progress",
+            coordinator.state.value.errors[probe.key],
+        )
+
+        gate.complete(Unit)
+        runBlocking {
+            withTimeout(5_000) {
+                coordinator.state.first { it.running.isEmpty() && it.errors.isEmpty() }
+            }
+        }
         assertEquals(1, results.saved.size)
     }
 

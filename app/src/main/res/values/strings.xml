@@ -57,6 +57,7 @@
     <string name="overview_manual_unavailable">Available after the monitoring engine is connected.</string>
     <string name="overview_manual_running">A manual check is already running.</string>
     <string name="overview_manual_demo">Demo only: no network request will be sent.</string>
+    <string name="execution_busy">Another manual run is in progress</string>
 
     <string name="checks_empty_title">No checks yet</string>
     <string name="checks_empty_body">Checks will appear after a profile is configured.</string>

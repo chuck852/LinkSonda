@@ -11,6 +11,7 @@ import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.ResultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -49,7 +49,7 @@ class ProbeExecutionCoordinator(
     private val progress = MutableStateFlow(Progress())
     private val jobsLock = Any()
     private val jobs = mutableMapOf<ProbeKey, Job>()
-    private val launchGate = Mutex()
+    private val activeProfiles = mutableSetOf<ProfileId>()
 
     val state: StateFlow<ProbeExecutionState> =
         combine(network.current, progress) { snapshot, current ->
@@ -66,7 +66,8 @@ class ProbeExecutionCoordinator(
 
     fun run(profile: MonitoringProfile, mode: ProbeMode) {
         val keys = profile.preset.probes.map { it.key }
-        if (!launchGate.tryLock()) {
+        val started = synchronized(jobsLock) { activeProfiles.add(profile.id) }
+        if (!started) {
             rejectBusy(keys)
             return
         }
@@ -78,39 +79,37 @@ class ProbeExecutionCoordinator(
                     start(config, mode, semaphore, capture.snapshot)
                 }.joinAll()
             } finally {
-                launchGate.unlock()
+                synchronized(jobsLock) { activeProfiles.remove(profile.id) }
+                clearBusy(keys)
             }
         }
     }
 
     fun retry(config: ProbeConfig, mode: ProbeMode) {
-        if (!launchGate.tryLock()) {
-            rejectBusy(setOf(config.key))
-            return
-        }
         scope.launch {
-            try {
-                val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
-                start(config, mode, semaphore = null, captured = capture.snapshot)?.join()
-            } finally {
-                launchGate.unlock()
+            val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
+            if (start(config, mode, semaphore = null, captured = capture.snapshot) == null) {
+                rejectBusy(setOf(config.key))
             }
         }
     }
 
     private fun rejectBusy(keys: Collection<ProbeKey>) {
         progress.update { current ->
-            current.copy(errors = current.errors + keys.associateWith { "Another manual run is in progress" })
+            current.copy(errors = current.errors + keys.associateWith { BUSY_ERROR })
+        }
+    }
+
+    private fun clearBusy(keys: Collection<ProbeKey>) {
+        progress.update { current ->
+            current.copy(errors = current.errors.filterNot { (key, message) ->
+                key in keys && message == BUSY_ERROR
+            })
         }
     }
 
     fun cancel(key: ProbeKey) {
-        val job = synchronized(jobsLock) {
-            jobs.remove(key)?.also {
-                progress.update { progress -> progress.copy(running = progress.running - key) }
-            }
-        }
-        job?.cancel()
+        synchronized(jobsLock) { jobs[key] }?.cancel()
     }
 
     private sealed interface CaptureResult {
@@ -195,6 +194,7 @@ class ProbeExecutionCoordinator(
                 progress.update { it.copy(running = it.running - key) }
             }
         }
+        clearBusy(setOf(key))
     }
 
     private suspend fun execute(config: ProbeConfig, mode: ProbeMode, captured: NetworkSnapshot?) {
@@ -217,4 +217,8 @@ class ProbeExecutionCoordinator(
 
     private fun Throwable.displayMessage(): String =
         message?.takeIf { it.isNotBlank() } ?: this::class.java.simpleName
+
+    companion object {
+        const val BUSY_ERROR = "Another manual run is in progress"
+    }
 }
