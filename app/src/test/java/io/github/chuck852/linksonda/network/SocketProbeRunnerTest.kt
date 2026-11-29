@@ -12,11 +12,13 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -75,8 +77,12 @@ class SocketProbeRunnerTest {
             val connect = requireNotNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
             assertTrue(connect <= completed.timing.elapsed)
             assertEquals(1, admission.attempts.size)
-            assertEquals("127.0.0.1", admission.attempts.single().endpointKey)
-            assertEquals("127.0.0.1", admission.attempts.single().infrastructureKey)
+            val attempt = admission.attempts.single()
+            assertEquals("TCP:127.0.0.1:${server.port}", attempt.targetKey)
+            assertEquals(ProbeProtocol.TCP, attempt.protocol)
+            assertEquals(ProbeAttemptRole.PRIMARY, attempt.role)
+            assertEquals("127.0.0.1", attempt.endpointKey)
+            assertEquals("127.0.0.1", attempt.infrastructureKey)
             assertTrue(server.awaitFinished())
             assertNull(server.failure())
         }
@@ -101,8 +107,14 @@ class SocketProbeRunnerTest {
             assertEquals(2, admission.attempts.size)
             assertEquals("localhost", admission.attempts[0].endpointKey)
             assertEquals("system-dns", admission.attempts[0].infrastructureKey)
+            assertEquals("DNS_SYSTEM:localhost", admission.attempts[0].targetKey)
+            assertEquals(ProbeProtocol.DNS_SYSTEM, admission.attempts[0].protocol)
+            assertEquals(ProbeAttemptRole.DNS_BOOTSTRAP, admission.attempts[0].role)
             assertEquals("localhost", admission.attempts[1].endpointKey)
             assertEquals("localhost", admission.attempts[1].infrastructureKey)
+            assertEquals("TCP:localhost:${server.port}", admission.attempts[1].targetKey)
+            assertEquals(ProbeProtocol.TCP, admission.attempts[1].protocol)
+            assertEquals(ProbeAttemptRole.PRIMARY, admission.attempts[1].role)
         }
     }
 
@@ -136,7 +148,13 @@ class SocketProbeRunnerTest {
                 val tcpSocketAttempt = tcpAdmission.attempts.single { it.infrastructureKey == "identity.test" }
                 val tlsSocketAttempt = tlsAdmission.attempts.single { it.infrastructureKey == "identity.test" }
                 assertEquals("identity.test", tcpSocketAttempt.endpointKey)
-                assertEquals(tcpSocketAttempt, tlsSocketAttempt)
+                assertEquals(tcpSocketAttempt.endpointKey, tlsSocketAttempt.endpointKey)
+                assertEquals(tcpSocketAttempt.infrastructureKey, tlsSocketAttempt.infrastructureKey)
+                assertEquals("TCP:identity.test:${tcpServer.port}", tcpSocketAttempt.targetKey)
+                assertEquals("TLS:identity.test:${tlsServer.port}:localhost", tlsSocketAttempt.targetKey)
+                assertEquals(ProbeProtocol.TCP, tcpSocketAttempt.protocol)
+                assertEquals(ProbeProtocol.TLS, tlsSocketAttempt.protocol)
+                assertEquals(ProbeAttemptRole.PRIMARY, tcpSocketAttempt.role)
                 assertEquals("identity.test", tcpAdmission.attempts.first().endpointKey)
                 assertEquals("system-dns", tcpAdmission.attempts.first().infrastructureKey)
             }
