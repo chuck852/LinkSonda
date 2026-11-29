@@ -119,7 +119,7 @@ fun ProfileEditorScreen(
         }
         item {
             Text(
-                text = stringResource(R.string.profile_no_traffic_note),
+                text = stringResource(R.string.profile_no_auto_start_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

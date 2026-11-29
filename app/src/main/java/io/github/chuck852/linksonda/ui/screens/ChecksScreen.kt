@@ -118,6 +118,7 @@ fun ChecksScreen(
                 ChecksFilterRow(
                     filters = filters,
                     groups = groups,
+                    isDemo = state.isDemo,
                     onFiltersChange = onFiltersChange,
                 )
             }
@@ -187,7 +188,7 @@ fun ChecksScreen(
                     )
                 }
                 items(filtered, key = { it.id.value }) { probe ->
-                    ProbeRow(probe = probe, onClick = { onProbeClick(probe) })
+                    ProbeRow(probe = probe, isDemo = state.isDemo, onClick = { onProbeClick(probe) })
                 }
             }
         }
@@ -226,6 +227,7 @@ private fun SearchField(
 private fun ChecksFilterRow(
     filters: ChecksFilterState,
     groups: List<GroupUiSummary>,
+    isDemo: Boolean,
     onFiltersChange: (ChecksFilterState) -> Unit,
 ) {
     val all = stringResource(R.string.checks_filter_all)
@@ -241,7 +243,7 @@ private fun ChecksFilterRow(
         }
     }
     val statusOptions = ChecksStatusFilter.entries.map { status ->
-        val label = stringResource(status.label())
+        val label = stringResource(status.label(isDemo))
         FilterMenuOption(label, filters.status == status) {
             onFiltersChange(filters.copy(status = status))
         }
@@ -268,7 +270,10 @@ private fun ChecksFilterRow(
             options = groupOptions,
         )
         FilterMenuChip(
-            text = stringResource(R.string.checks_filter_status, stringResource(filters.status.label())),
+            text = stringResource(
+                if (isDemo) R.string.checks_filter_status else R.string.checks_filter_outcome,
+                stringResource(filters.status.label(isDemo)),
+            ),
             selected = filters.status != ChecksStatusFilter.ALL,
             options = statusOptions,
         )
@@ -345,6 +350,7 @@ private fun FilterMenuChip(
 @Composable
 private fun ProbeRow(
     probe: ProbeListItem,
+    isDemo: Boolean,
     onClick: () -> Unit,
 ) {
     Card(
@@ -368,11 +374,13 @@ private fun ProbeRow(
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
-                ProbeStatusBadge(status = probe.status)
+                if (isDemo) {
+                    ProbeStatusBadge(status = probe.status)
+                }
                 if (probe.freshness != io.github.chuck852.linksonda.domain.ProbeFreshness.FRESH) {
                     FreshnessBadge(freshness = probe.freshness)
                 }
-                OutcomeBadge(item = probe)
+                OutcomeBadge(item = probe, showMatchedAndFailed = !isDemo)
                 if (probe.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
                     ProbeLifecycleBadge(lifecycle = probe.state.lifecycle)
                 }
@@ -462,12 +470,11 @@ private fun DetailText(
     }
 }
 
-@Composable
-private fun ChecksStatusFilter.label(): Int = when (this) {
+private fun ChecksStatusFilter.label(isDemo: Boolean): Int = when (this) {
     ChecksStatusFilter.ALL -> R.string.checks_filter_all
-    ChecksStatusFilter.UP -> R.string.status_up
-    ChecksStatusFilter.PENDING -> R.string.status_pending
-    ChecksStatusFilter.DOWN -> R.string.status_down
-    ChecksStatusFilter.UNKNOWN -> R.string.status_unknown
+    ChecksStatusFilter.UP -> if (isDemo) R.string.status_up else R.string.result_matched
+    ChecksStatusFilter.PENDING -> if (isDemo) R.string.status_pending else R.string.outcomes_non_conclusive
+    ChecksStatusFilter.DOWN -> if (isDemo) R.string.status_down else R.string.outcome_failed
+    ChecksStatusFilter.UNKNOWN -> if (isDemo) R.string.status_unknown else R.string.checks_filter_no_completed_result
     ChecksStatusFilter.STALE -> R.string.freshness_stale
 }

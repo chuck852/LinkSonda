@@ -165,16 +165,19 @@ fun LinkSondaApp(
         }
     }
     val executionRunning = executionState?.running?.isNotEmpty() == true
-    var confirmedAggregateStatus by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
-        mutableStateOf(
-            initialConfirmedAggregateStatus(currentOverview.aggregateStatus, executionRunning),
-        )
-    }
-    LaunchedEffect(currentOverview.aggregateStatus, executionRunning) {
-        confirmedAggregateStatus = confirmedAggregateStatus.confirm(
-            currentOverview.aggregateStatus,
-            executionRunning,
-        )
+    val confirmedAggregateStatus = if (currentOverview.isDemo) {
+        var confirmed by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
+            mutableStateOf(
+                initialConfirmedAggregateStatus(currentOverview.aggregateStatus, executionRunning),
+            )
+        }
+        LaunchedEffect(currentOverview.aggregateStatus, executionRunning) {
+            confirmed = confirmed.confirm(currentOverview.aggregateStatus, executionRunning)
+        }
+        confirmed
+    } else {
+        // A manual profile summary has no confirmed monitoring aggregate.
+        ConfirmedAggregateStatus.Unknown
     }
     LinkSondaTheme(
         confirmedAggregateStatus = confirmedAggregateStatus,

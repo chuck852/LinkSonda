@@ -19,11 +19,17 @@
     <string name="action_run_check">Запустить проверку</string>
 
     <string name="overview_availability_title">Доступность интернета</string>
+    <string name="overview_profile_results">Результаты проверок профиля</string>
+    <string name="overview_results_matched">Все проверки успешны</string>
+    <string name="overview_results_failed">Все проверки завершились ошибкой</string>
+    <string name="overview_results_mixed_or_incomplete">Смешанные или неполные результаты</string>
+    <string name="overview_results_no_conclusive">Нет актуальных однозначных результатов</string>
     <string name="overview_freshness_missing">Результатов пока нет</string>
     <string name="overview_freshness_fresh">Актуально</string>
     <string name="overview_freshness_stale">Устарело</string>
     <string name="overview_freshness_updated">Обновлено %1$d с назад</string>
     <string name="overview_freshness_stale_updated">Устарело · обновлено %1$d с назад</string>
+    <string name="overview_freshness_incomplete">Данные неполные или устарели · последний результат %1$d с назад</string>
     <string name="overview_monitoring_label">Мониторинг</string>
     <string name="overview_monitoring_not_configured">Не настроен</string>
     <string name="overview_monitoring_running">Выполняется</string>
@@ -46,6 +52,12 @@
     <string name="overview_groups_title">Группы</string>
     <string name="overview_groups_empty_title">Групп пока нет</string>
     <string name="overview_groups_empty_body">Группы из активного профиля появятся здесь.</string>
+    <plurals name="overview_group_matched">
+        <item quantity="one">Успешно: %1$d из %2$d</item>
+        <item quantity="few">Успешно: %1$d из %2$d</item>
+        <item quantity="many">Успешно: %1$d из %2$d</item>
+        <item quantity="other">Успешно: %1$d из %2$d</item>
+    </plurals>
     <plurals name="overview_group_probes">
         <item quantity="one">%1$d из %2$d проверок доступна</item>
         <item quantity="few">%1$d из %2$d проверок доступны</item>
@@ -53,8 +65,8 @@
         <item quantity="other">%1$d из %2$d проверок доступно</item>
     </plurals>
     <string name="overview_manual_title">Ручная проверка</string>
-    <string name="overview_manual_body">Проверьте активный профиль сейчас, не дожидаясь следующего запуска по расписанию.</string>
-    <string name="overview_manual_unavailable">Доступно после подключения движка мониторинга.</string>
+    <string name="overview_manual_body">Запустите проверки активного профиля.</string>
+    <string name="overview_manual_unavailable">Создайте или выберите профиль, чтобы запустить проверки.</string>
     <string name="overview_manual_running">Ручная проверка уже выполняется.</string>
     <string name="overview_manual_demo">Только демо: сетевой запрос не будет отправлен.</string>
     <string name="execution_busy">Уже выполняется другой ручной запуск</string>
@@ -62,7 +74,7 @@
     <string name="checks_empty_title">Проверок пока нет</string>
     <string name="checks_empty_body">Проверки появятся после настройки профиля.</string>
     <string name="history_empty_title">Истории пока нет</string>
-    <string name="history_empty_body">Результаты и инциденты появятся после запуска мониторинга.</string>
+    <string name="history_empty_body">Откройте проверку, чтобы посмотреть её сохранённые результаты.</string>
     <string name="demo_banner">Демо-данные. Сетевые запросы не выполняются.</string>
 
     <string name="probe_failure_timeout">Тайм-аут</string>
@@ -82,6 +94,9 @@
     <string name="checks_search_clear">Очистить поиск</string>
     <string name="checks_filter_group">Группа: %1$s</string>
     <string name="checks_filter_status">Статус: %1$s</string>
+    <string name="checks_filter_outcome">Результат: %1$s</string>
+    <string name="checks_filter_no_completed_result">Нет результата</string>
+    <string name="outcomes_non_conclusive">Ограничено или неоднозначно</string>
     <string name="checks_filter_protocol">Протокол: %1$s</string>
     <string name="checks_filter_all">Все</string>
     <string name="checks_filters_reset">Сбросить фильтры</string>
@@ -112,7 +127,7 @@
     <string name="probe_details_observations">Наблюдения</string>
     <string name="probe_details_actions">Действия</string>
     <string name="probe_details_history_title">История</string>
-    <string name="probe_details_history">История будет подключена к локальному хранилищу.</string>
+    <string name="probe_details_history">Записей о запусках этой проверки пока нет.</string>
 
     <string name="probe_id_label">ID проверки</string>
     <string name="probe_revision_label">Ревизия</string>
@@ -163,6 +178,7 @@
     <string name="result_restricted">Ограничено: %1$s</string>
     <string name="result_skipped">Пропущено: %1$s</string>
     <string name="outcome_skipped">Пропущено</string>
+    <string name="outcome_failed">Ошибка</string>
     <string name="outcome_inconclusive">Неоднозначно</string>
     <string name="outcome_restricted">Ограничено</string>
     <string name="result_recorded_label">Записано</string>
@@ -196,8 +212,8 @@
 
     <string name="action_retry">Запустить снова</string>
     <string name="action_edit">Изменить проверку</string>
-    <string name="action_retry_unavailable">Доступно после подключения сетевого движка.</string>
-    <string name="action_edit_unavailable">Редактирование будет подключено к редактору профиля.</string>
+    <string name="action_retry_unavailable">С этого экрана проверку запустить нельзя.</string>
+    <string name="action_edit_unavailable">С этого экрана проверку изменить нельзя.</string>
     <string name="action_demo">Только демо: сетевой запрос не отправляется. Изменения и сохранения остаются в этой демо-сессии.</string>
     <string name="action_add_check">Добавить проверку</string>
 
@@ -249,6 +265,7 @@
     <string name="editor_advanced_defaults">Используются значения по умолчанию</string>
     <string name="editor_unsupported_title">Пока не поддерживается</string>
     <string name="editor_unsupported_body">HTTP/3, необработанный UDP, WebSocket и gRPC недоступны в этой сборке. LinkSonda не имитирует неподдерживаемые протоколы.</string>
+    <string name="editor_http_cleartext_blocked">Незашифрованный HTTP для этой цели запрещён. Используйте HTTPS, если сервер его поддерживает.</string>
     <string name="editor_name_label">Название</string>
     <string name="editor_group_label">Группа</string>
     <string name="editor_protocol_label">Протокол</string>
@@ -342,6 +359,12 @@
     <string name="settings_notifications_body">Разрешение Android запрашивается только при включении. Остальные функции приложения от него не зависят.</string>
     <string name="settings_notifications_denied">Разрешение на уведомления не выдано. Разрешить их можно в системных настройках; остальные функции приложения продолжат работать.</string>
     <string name="settings_notifications_open_settings">Открыть настройки уведомлений</string>
+    <string name="settings_local_network_title">Доступ к локальной сети</string>
+    <string name="settings_local_network_body">Android требует разрешение для проверок, которые подключаются к устройствам в вашей локальной сети.</string>
+    <string name="settings_local_network_allowed">Доступ разрешён</string>
+    <string name="settings_local_network_off">Доступ выключен</string>
+    <string name="settings_local_network_open_settings">Открыть настройки приложения</string>
+    <string name="settings_local_network_request">Запросить доступ</string>
 
     <string name="settings_history_title">История</string>
     <string name="settings_history_retention">Хранить историю</string>
@@ -351,7 +374,7 @@
         <item quantity="many">%1$d дней</item>
         <item quantity="other">%1$d дня</item>
     </plurals>
-    <string name="settings_history_storage_unavailable">История появится здесь, когда будет подключён движок мониторинга.</string>
+    <string name="settings_history_retention_on_start">Срок хранения применяется при запуске приложения.</string>
 
     <string name="settings_local_data_title">Локальные данные</string>
     <string name="settings_local_data_body">Настройки и история рассчитаны на локальное хранение. У LinkSonda нет аккаунта и облачного сервера, и приложение не запрашивает доступ к местоположению.</string>
@@ -452,7 +475,7 @@
     <string name="profile_copy_name">Копия %1$s</string>
     <string name="profile_list_empty_title">Профилей пока нет</string>
     <string name="profile_list_empty_body">Создайте профиль, чтобы объединить проверки в группы и сохранить настройки расписания.</string>
-    <string name="profile_no_auto_start_note">Сохранение или активация профиля не запускает мониторинг. В этой сборке проверки не отправляют трафик.</string>
+    <string name="profile_no_auto_start_note">Сохранение или активация профиля не запускает мониторинг. Проверки можно запустить вручную.</string>
     <string name="profile_active">Активен</string>
     <string name="profile_activate">Активировать</string>
     <string name="profile_activated">Профиль активирован. Мониторинг не запущен.</string>
@@ -500,7 +523,7 @@
     <string name="profile_configured_interval">Настроенный интервал</string>
     <string name="profile_concurrency_value">Лимит одновременности</string>
     <string name="profile_concurrency_configured">До %1$d проверок одновременно</string>
-    <string name="profile_effective_note">Настроенный интервал — целевой. Фактическое выполнение может быть реже, когда движок мониторинга применяет ограничения endpoints и admission controller. В этой сборке проверки не отправляют трафик.</string>
+    <string name="profile_effective_note">Интервал относится к мониторингу по расписанию. В этой версии проверки запускаются вручную с учётом лимитов запросов.</string>
     <string name="profile_no_groups_note">Добавьте проверку, чтобы создать первую группу.</string>
     <string name="profile_groups_title">Группы</string>
     <string name="profile_groups_empty">Групп пока нет. Группа создаётся вместе с первой проверкой и исчезает после удаления последней.</string>
@@ -517,7 +540,6 @@
     <string name="profile_delete_check_body">Удалить «%1$s»? Группа исчезнет, если это была её последняя проверка.</string>
     <string name="profile_check_deleted">Проверка удалена.</string>
     <string name="profile_check_delete_failed">Не удалось удалить проверку.</string>
-    <string name="profile_no_traffic_note">Сохранение или активация профиля не запускает мониторинг. В этой сборке проверки не отправляют трафик.</string>
     <string name="profile_error_required">Обязательное поле.</string>
     <string name="profile_error_interval">Используйте 60 или 300 секунд. Интервал 10 секунд пока недоступен.</string>
     <string name="profile_error_concurrency">Введите число от 1 до 4.</string>

@@ -2,6 +2,7 @@ package io.github.chuck852.linksonda.ui.profiles
 
 import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.AlertThresholds
+import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.MonitoringSchedule
@@ -182,8 +183,25 @@ class ProfileOverviewTest {
         assertEquals(ProbeStatus.PENDING, state.probe(tcp.id)?.status)
         assertEquals(ProbeStatus.UNKNOWN, state.probe(dns.id)?.status)
         assertEquals(SkipReason.NO_NETWORK, state.probe(dns.id)?.lastSkipped?.reason)
-        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
         assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    @Test
+    fun inconclusiveResultKeepsItsReasonWithoutContributingAvailability() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val result = completed(tcp, ProbeOutcome.Inconclusive(InconclusiveReason.NETWORK_CHANGED), now)
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = historyOf(result),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(result, state.probe(tcp.id)?.lastCompleted)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+        assertEquals(AggregateStatus.UNKNOWN, state.groups.first { it.id == "Web" }.status)
     }
 
     @Test
@@ -418,6 +436,8 @@ class ProfileOverviewTest {
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(OverviewFreshness.STALE, state.freshness)
         assertEquals(ProbeFreshness.STALE, state.probe(dns.id)?.freshness)
+        assertEquals(AggregateStatus.UNKNOWN, state.groups.last().status)
+        assertEquals(0, state.groups.last().availableProbes)
     }
 
     @Test
@@ -479,7 +499,7 @@ class ProfileOverviewTest {
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(AggregateStatus.UNAVAILABLE, state.groups.first { it.id == "Web" }.status)
-        assertEquals(AggregateStatus.PARTIAL, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
+        assertEquals(AggregateStatus.UNKNOWN, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
     }
 
     @Test

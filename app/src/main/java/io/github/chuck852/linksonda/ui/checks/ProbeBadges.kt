@@ -2,6 +2,7 @@ package io.github.chuck852.linksonda.ui.checks
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
@@ -29,8 +30,30 @@ fun FreshnessBadge(freshness: ProbeFreshness, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun OutcomeBadge(item: ProbeListItem, modifier: Modifier = Modifier) {
+fun OutcomeBadge(
+    item: ProbeListItem,
+    showMatchedAndFailed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     when (item.lastCompleted?.outcome) {
+        ProbeOutcome.Matched -> if (showMatchedAndFailed) {
+            StatusBadge(
+                label = stringResource(R.string.result_matched),
+                tone = StatusTone.POSITIVE,
+                icon = Icons.Rounded.CheckCircle,
+                modifier = modifier,
+            )
+        }
+
+        is ProbeOutcome.Failed -> if (showMatchedAndFailed) {
+            StatusBadge(
+                label = stringResource(R.string.outcome_failed),
+                tone = StatusTone.NEGATIVE,
+                icon = Icons.Rounded.Close,
+                modifier = modifier,
+            )
+        }
+
         is ProbeOutcome.Inconclusive -> StatusBadge(
             label = stringResource(R.string.outcome_inconclusive),
             tone = StatusTone.WARNING,
@@ -45,7 +68,7 @@ fun OutcomeBadge(item: ProbeListItem, modifier: Modifier = Modifier) {
             modifier = modifier,
         )
 
-        else -> Unit
+        null -> Unit
     }
     if (item.latestSkipped != null) {
         StatusBadge(

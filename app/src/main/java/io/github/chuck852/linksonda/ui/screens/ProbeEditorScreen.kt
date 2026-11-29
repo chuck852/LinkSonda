@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.ui.screens
 
+import android.security.NetworkSecurityPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.TlsVersion
 import io.github.chuck852.linksonda.ui.checks.ProbeDraft
@@ -99,6 +101,15 @@ fun ProbeEditorScreen(
     val errors = if (showValidation) validation.errors else emptyMap()
     val advancedErrors = errors.keys.any { it in ADVANCED_FIELDS }
     val visibleStatus = status?.forConfiguration(validation.config)
+    val cleartextBlocked = if (state.protocol == ProbeProtocol.HTTP && !isDemo) {
+        val host = (validation.config?.request as? ProbeRequest.Http)?.url?.host
+        val policy = NetworkSecurityPolicy.getInstance()
+        val permitted = host?.let(policy::isCleartextTrafficPermitted)
+            ?: policy.isCleartextTrafficPermitted
+        !permitted
+    } else {
+        false
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -119,6 +130,7 @@ fun ProbeEditorScreen(
             TargetCard(
                 state = state,
                 errors = errors,
+                cleartextBlocked = cleartextBlocked,
                 onStateChange = { state = it },
             )
         }
@@ -218,6 +230,7 @@ private fun BasicsCard(
 private fun TargetCard(
     state: ProbeEditorState,
     errors: Map<ProbeEditorField, ProbeEditorError>,
+    cleartextBlocked: Boolean,
     onStateChange: (ProbeEditorState) -> Unit,
 ) {
     EditorCard {
@@ -244,6 +257,12 @@ private fun TargetCard(
                 )
                 if (state.protocol == ProbeProtocol.HTTPS) {
                     TlsValidationNote()
+                } else if (cleartextBlocked) {
+                    Text(
+                        text = stringResource(R.string.editor_http_cleartext_blocked),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 

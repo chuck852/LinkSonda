@@ -107,3 +107,7 @@ data class ProbeListItem(
             return skipped.takeIf { it.recordedAt.isAfter(completed.recordedAt) }
         }
 }
+
+/** Expired results stay in the history but do not contribute to the current profile summary. */
+internal fun ProbeState.currentResultStatus(): ProbeStatus =
+    if (freshness == ProbeFreshness.FRESH) status else ProbeStatus.UNKNOWN

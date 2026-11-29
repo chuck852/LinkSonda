@@ -19,6 +19,8 @@ The protocol selector covers all current P0 request families:
 | DNS over TLS | resolver host, port, server name, DNS name | record type, expected RCODE, answer requirement |
 | ICMP | host | packet count and minimum replies |
 
+Android can block cleartext HTTP. The editor warns for the entered URL, and a test reports the platform skip. On Android 17 and newer, grant local network access from LinkSonda Settings when testing local devices.
+
 Changing the protocol clears fields that belong to the previous protocol and sets the new protocol defaults. Selecting the already active protocol leaves the draft unchanged. The check name, group and timeout are preserved.
 
 HTTP/3, raw UDP, WebSocket and gRPC are not offered. The editor names them explicitly and does not simulate an unsupported protocol. Redirects are controlled by the shared endpoint policy, not by a per-check switch. Schedule, notification thresholds and group monitoring are profile settings.
