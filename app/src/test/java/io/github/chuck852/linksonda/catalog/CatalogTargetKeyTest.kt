@@ -145,11 +145,11 @@ class CatalogTargetKeyTest {
             ),
         )
         assertEquals(
-            "HTTPS:GET:https://2606:4700:4700::1111/",
+            "HTTPS:GET:https://[2606:4700:4700::1111]/",
             key(http("https://[2606:4700:4700::1111]/", HttpMethod.GET)),
         )
         assertEquals(
-            "DOH:https://2606:4700:4700::1111/dns-query/example.com/1",
+            "DOH:https://[2606:4700:4700::1111]/dns-query/example.com/1",
             key(
                 ProbeRequest.DnsOverHttps(
                     resolver = URI("https://[2606:4700:4700::1111]/dns-query"),

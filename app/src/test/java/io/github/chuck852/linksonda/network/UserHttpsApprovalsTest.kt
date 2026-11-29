@@ -10,12 +10,14 @@ import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
 import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.addOrReplaceProbe
 import io.github.chuck852.linksonda.domain.copyMonitoringProfile
 import io.github.chuck852.linksonda.domain.newMonitoringProfile
+import io.github.chuck852.linksonda.storage.StorageFixtures
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
@@ -143,12 +145,14 @@ class UserHttpsApprovalsTest {
     }
 
     @Test
-    fun savedProfileEligibilityReactsToGrantAndRevokeWithoutAnyProfileEdit() = runBlocking {
+    fun savedProfileEligibilityReactsToApprovalsAndPreservesExistingHistory() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<LinkSondaApplication>()
         val probe = config("https://own.example.test/observed")
         val profile = newMonitoringProfile(ProfileId("approval-test"), "Approval profile")
             .addOrReplaceProbe(probe, "Own")
         app.profileRepository.saveProfile(profile)
+        val historical = StorageFixtures.completed(config = probe).copy(executionMode = ProbeMode.MANUAL)
+        app.resultRepository.saveResult(historical, StorageFixtures.network())
         val eligible = app.monitoring.eligibleProfiles
         val key = requireNotNull(app.userHttpsApprovals.candidate(probe)).targetKey
 
@@ -162,6 +166,7 @@ class UserHttpsApprovalsTest {
         withTimeout(5.seconds) { eligible.first { profile.id !in it } }
         assertFalse(app.hasMonitoringTargets(profile, app.userHttpsApprovals.approvedKeys.value))
         assertEquals(profile, app.profileRepository.readProfile(profile.id))
+        assertEquals(listOf(historical), app.resultRepository.observeResults(historical.context).first())
     }
 
     @Test
