@@ -57,6 +57,7 @@
     <string name="overview_manual_unavailable">Доступно после подключения движка мониторинга.</string>
     <string name="overview_manual_running">Ручная проверка уже выполняется.</string>
     <string name="overview_manual_demo">Только демо: сетевой запрос не будет отправлен.</string>
+    <string name="execution_busy">Уже выполняется другой ручной запуск</string>
 
     <string name="checks_empty_title">Проверок пока нет</string>
     <string name="checks_empty_body">Проверки появятся после настройки профиля.</string>

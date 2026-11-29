@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,8 +54,14 @@ import io.github.chuck852.linksonda.catalog.CatalogTarget
 import io.github.chuck852.linksonda.catalog.catalogTargetToProfile
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeKey
+import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
+import io.github.chuck852.linksonda.execution.ProbeExecutionState
+import io.github.chuck852.linksonda.ui.execution.ProbeExecutionActions
 import io.github.chuck852.linksonda.domain.addOrReplaceProbe
 import io.github.chuck852.linksonda.domain.copyMonitoringProfile
 import io.github.chuck852.linksonda.domain.newMonitoringProfile
@@ -95,6 +102,10 @@ import io.github.chuck852.linksonda.ui.screens.SettingsScreen
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterUiState
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatus
+import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatusSaver
+import io.github.chuck852.linksonda.ui.theme.confirm
+import java.time.Instant
+import kotlinx.coroutines.delay
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
 import java.util.Locale
@@ -115,18 +126,52 @@ fun LinkSondaApp(
     firstRunProfiles: List<FirstRunProfile> = emptyList(),
     updaterState: UpdaterUiState = UpdaterUiState(),
     updaterActions: UpdaterActions = UpdaterActions(),
+    executionState: ProbeExecutionState? = null,
+    executionHistory: Map<ProbeKey, ProbeHistoryState> = emptyMap(),
+    recentHistory: Map<ProbeKey, List<ProbeResult>> = emptyMap(),
+    executionActions: ProbeExecutionActions = ProbeExecutionActions(),
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
-    val currentOverview = remember(overviewState, activeStoredProfile, ungroupedGroupName) {
+    val now by produceState(initialValue = Instant.now()) {
+        while (true) {
+            delay(30_000)
+            value = Instant.now()
+        }
+    }
+    val currentOverview = remember(
+        overviewState,
+        activeStoredProfile,
+        ungroupedGroupName,
+        executionHistory,
+        executionState?.running,
+        executionState?.currentNetwork,
+        now,
+    ) {
         if (overviewState.isDemo) {
             overviewState
         } else {
-            activeStoredProfile?.toOverviewUiState(ungroupedGroupName) ?: OverviewUiState.Empty
+            activeStoredProfile?.toOverviewUiState(
+                ungroupedGroupName,
+                executionHistory,
+                executionState?.running ?: emptySet(),
+                now,
+                executionState?.currentNetwork,
+            ) ?: OverviewUiState.Empty
         }
     }
+    var confirmedAggregateStatus by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
+        mutableStateOf(ConfirmedAggregateStatus(currentOverview.aggregateStatus))
+    }
+    val executionRunning = executionState?.running?.isNotEmpty() == true
+    LaunchedEffect(currentOverview.aggregateStatus, executionRunning) {
+        confirmedAggregateStatus = confirmedAggregateStatus.confirm(
+            currentOverview.aggregateStatus,
+            executionRunning,
+        )
+    }
     LinkSondaTheme(
-        confirmedAggregateStatus = ConfirmedAggregateStatus(currentOverview.aggregateStatus),
+        confirmedAggregateStatus = confirmedAggregateStatus,
         themeMode = settings.themeMode,
         themeBrightness = settings.themeBrightness,
     ) {
@@ -190,6 +235,24 @@ fun LinkSondaApp(
         val profileEditorStateHolder = rememberSaveableStateHolder()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+        var shownExecutionErrors by remember { mutableStateOf(emptySet<String>()) }
+        val executionBusyMessage = stringResource(R.string.execution_busy)
+        LaunchedEffect(executionState?.errors) {
+            val errors = executionState?.errors.orEmpty()
+            val visible = errors.entries.associate { (key, error) ->
+                "$key:$error" to if (error == ProbeExecutionCoordinator.BUSY_ERROR) {
+                    executionBusyMessage
+                } else {
+                    error
+                }
+            }
+            shownExecutionErrors = shownExecutionErrors.intersect(visible.keys)
+            val fresh = visible.keys - shownExecutionErrors
+            for ((message, keys) in fresh.groupBy { visible.getValue(it) }) {
+                shownExecutionErrors += keys
+                snackbarHostState.showSnackbar(message)
+            }
+        }
         var editorBusy by remember { mutableStateOf(false) }
         var profileEditorBusy by remember { mutableStateOf(false) }
         var editorStatus by remember { mutableStateOf<ProbeEditorStatus?>(null) }
@@ -215,12 +278,34 @@ fun LinkSondaApp(
         val checkDeleteFailedMessage = stringResource(R.string.profile_check_delete_failed)
         val demoActionMessage = stringResource(R.string.action_demo)
         val editorSavedTemplate = stringResource(R.string.editor_saved)
-        val onRunManualCheck: (() -> Unit)? =
-            if (currentOverview.isDemo && currentOverview.manualCheck == ManualCheckState.IDLE) {
+        val runningKeys = executionState?.running ?: emptySet()
+        val onRunManualCheck: (() -> Unit)? = when {
+            currentOverview.isDemo && currentOverview.manualCheck == ManualCheckState.IDLE -> {
                 {
                     scope.launch {
                         snackbarHostState.showSnackbar(demoManualMessage)
                     }
+                }
+            }
+            !currentOverview.isDemo &&
+                activeStoredProfile != null &&
+                executionActions.runManualCheck != null &&
+                currentOverview.manualCheck != ManualCheckState.RUNNING -> {
+                val profile = activeStoredProfile
+                { executionActions.runManualCheck(profile) }
+            }
+            else -> null
+        }
+        val onCancelManualCheck: (() -> Unit)? =
+            if (!currentOverview.isDemo &&
+                currentOverview.manualCheck == ManualCheckState.RUNNING &&
+                executionActions.cancel != null
+            ) {
+                {
+                    currentOverview.probes
+                        .map { it.key }
+                        .filter { it in runningKeys }
+                        .forEach { key -> executionActions.cancel(key) }
                 }
             } else {
                 null
@@ -236,8 +321,13 @@ fun LinkSondaApp(
                     scope.launch { snackbarHostState.showSnackbar(demoActionMessage) }
                 }
             } else {
-                null
+                executionActions.retry?.let { retry ->
+                    { key ->
+                        currentOverview.probes.firstOrNull { it.key == key }?.config?.let(retry)
+                    }
+                }
             },
+            onCancel = if (currentOverview.isDemo) null else executionActions.cancel,
             onEdit = { key ->
                 editorStatus = null
                 editorDraft = null
@@ -389,7 +479,7 @@ fun LinkSondaApp(
             }
         }
         val onEditorTest: (ProbeConfig) -> Unit = test@{ probe ->
-            val test = editorActions.onTest ?: return@test
+            val test = executionActions.test ?: editorActions.onTest ?: return@test
             scope.launch {
                 editorBusy = true
                 editorStatus = ProbeEditorStatus.Running
@@ -406,9 +496,7 @@ fun LinkSondaApp(
                 } else {
                     ProbeEditorStatus.TestCompleted(
                         ProbeExecutionSnapshot.of(probe),
-                        result.outcome,
-                        result.elapsed,
-                        result.isDemo,
+                        result,
                     )
                 }
             }
@@ -461,6 +549,7 @@ fun LinkSondaApp(
                                 navigation = navigation.openChecks(CheckGroupFilter(group.id))
                             },
                             onRunManualCheck = onRunManualCheck,
+                            onCancelManualCheck = onCancelManualCheck,
                             onOpenProfiles = openProfiles,
                         )
 
@@ -500,18 +589,25 @@ fun LinkSondaApp(
                         onOpenProfiles = openProfiles,
                     )
 
-                    is AppRoute.ProbeDetails -> ProbeDetailsScreen(
-                        item = currentOverview.probe(ProbeId(route.probeId)),
-                        actions = probeActions,
-                        isDemo = currentOverview.isDemo,
-                    )
+                    is AppRoute.ProbeDetails -> {
+                        val item = currentOverview.probe(ProbeId(route.probeId))
+                        ProbeDetailsScreen(
+                            item = item,
+                            actions = probeActions,
+                            isDemo = currentOverview.isDemo,
+                            history = item?.let { recentHistory[it.key] } ?: emptyList(),
+                            isRunning = item?.key?.let { it in runningKeys } == true,
+                        )
+                    }
 
                     is AppRoute.ProbeEditor -> {
                         val targetProfile = route.profileId?.let { id ->
                             profiles.firstOrNull { it.id.value == id }
                         } ?: if (route.profileId == null) activeStoredProfile else null
-                        val editorOverview = targetProfile?.toOverviewUiState(ungroupedGroupName)
-                            ?: currentOverview
+                        val editorOverview = targetProfile?.toOverviewUiState(
+                            ungroupedGroupName,
+                            network = executionState?.currentNetwork,
+                        ) ?: currentOverview
                         val item = route.probeId?.let { editorOverview.probe(ProbeId(it)) }
                         if (route.profileId != null && targetProfile == null) {
                             Box(
@@ -568,7 +664,7 @@ fun LinkSondaApp(
                                 isBusy = editorBusy,
                                 canSave = editorActions.onSave != null ||
                                     (onSaveProfile != null && targetProfile != null),
-                                canTest = editorActions.onTest != null,
+                                canTest = executionActions.test != null || editorActions.onTest != null,
                                 status = editorStatus,
                                 onSave = onEditorSave,
                                 onTest = onEditorTest,
