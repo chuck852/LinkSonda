@@ -101,7 +101,7 @@
     <string name="diagnostics_service_basis">An HTTP 5xx response reached the device. Its status code failed the check’s expectation.</string>
     <string name="diagnostics_service_limit">A server or an intermediary may have returned the response. The observation describes this request. Wider availability remains unknown.</string>
     <string name="diagnostics_service_insufficient">Insufficient evidence. A fresh HTTP 5xx response that fails the expected status would support this explanation.</string>
-    <string name="execution_busy">Another manual run is in progress</string>
+    <string name="execution_busy">A check is already running</string>
 
     <string name="checks_empty_title">No checks yet</string>
     <string name="checks_empty_body">Checks will appear after a profile is configured.</string>

@@ -105,7 +105,7 @@
     <string name="diagnostics_service_basis">Устройство получило ответ HTTP 5xx. Код ответа не соответствует условию проверки.</string>
     <string name="diagnostics_service_limit">Ответ мог вернуть сервер или посредник. Наблюдение относится к этому запросу. Доступность сервиса в целом остаётся неизвестной.</string>
     <string name="diagnostics_service_insufficient">Недостаточно данных. Основанием может быть свежий ответ HTTP 5xx, не соответствующий ожидаемому коду.</string>
-    <string name="execution_busy">Уже выполняется другой ручной запуск</string>
+    <string name="execution_busy">Проверка уже выполняется</string>
 
     <string name="checks_empty_title">Проверок пока нет</string>
     <string name="checks_empty_body">Проверки появятся после настройки профиля.</string>

@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
                         executionViewModel.retry(profileId, config, ProbeMode.MANUAL)
                     },
                     cancel = executionViewModel::cancel,
+                    cancelManual = executionViewModel::cancelManual,
                     test = { profileId, config ->
                         executionViewModel.test(profileId, config)?.let { outcome ->
                             ProbeTestOutcome(

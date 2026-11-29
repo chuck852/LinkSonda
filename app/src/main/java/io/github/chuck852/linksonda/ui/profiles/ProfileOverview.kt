@@ -44,6 +44,7 @@ fun MonitoringProfile.toOverviewUiState(
     network: NetworkSnapshot? = null,
     statusHistory: ProfileStatusHistory? = null,
     networkKnownOffline: Boolean = false,
+    manualRunning: Set<ProbeKey> = emptySet(),
 ): OverviewUiState {
     val reductions = statusHistory?.takeIf { it.profileId == id && it.networkId == network?.id }
         ?.reductions.orEmpty()
@@ -129,7 +130,7 @@ fun MonitoringProfile.toOverviewUiState(
         diagnostics = diagnostics,
         probes = probes,
         manualCheck = when {
-            activeRunning.isNotEmpty() -> ManualCheckState.RUNNING
+            manualRunning.any(activeRunning::contains) -> ManualCheckState.RUNNING
             profileSummary.enabledCount == 0 -> ManualCheckState.NO_ENABLED_CHECKS
             else -> ManualCheckState.IDLE
         },

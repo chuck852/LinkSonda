@@ -167,6 +167,7 @@ internal fun LinkSondaApp(
         ungroupedGroupName,
         executionHistory,
         executionState?.running,
+        executionState?.manualRunning,
         currentNetwork,
         networkKnownOffline,
         monitoringState?.phase,
@@ -184,6 +185,7 @@ internal fun LinkSondaApp(
                 currentNetwork,
                 profileStatus,
                 networkKnownOffline,
+                executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
             )?.copy(monitoring = when (monitoringState?.phase) {
                 MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
                 MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
@@ -336,15 +338,11 @@ internal fun LinkSondaApp(
         }
         val onCancelManualCheck: (() -> Unit)? =
             if (!currentOverview.isDemo &&
+                activeStoredProfile != null &&
                 currentOverview.manualCheck == ManualCheckState.RUNNING &&
-                executionActions.cancel != null
+                executionActions.cancelManual != null
             ) {
-                {
-                    currentOverview.probes
-                        .map { it.key }
-                        .filter { it in runningKeys }
-                        .forEach { key -> executionActions.cancel(key) }
-                }
+                { executionActions.cancelManual(activeStoredProfile.id) }
             } else {
                 null
             }

@@ -18,4 +18,5 @@ data class ProbeExecutionActions(
     val cancel: ((ProbeKey) -> Unit)? = null,
     val test: (suspend (ProfileId?, ProbeConfig) -> ProbeTestOutcome?)? = null,
     val observeRecent: ((ProbeKey, Int) -> Flow<List<ProbeResult>>)? = null,
+    val cancelManual: ((ProfileId) -> Unit)? = null,
 )

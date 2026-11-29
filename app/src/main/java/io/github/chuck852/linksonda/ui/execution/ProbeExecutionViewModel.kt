@@ -25,6 +25,8 @@ class ProbeExecutionViewModel(
 
     fun cancel(key: ProbeKey) = coordinator.cancel(key)
 
+    fun cancelManual(profileId: ProfileId) = coordinator.cancelManual(profileId)
+
     suspend fun test(profileId: ProfileId?, config: ProbeConfig): ProbeExecutionOutcome? =
         coordinator.test(profileId, config)
 
