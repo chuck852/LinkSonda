@@ -1,9 +1,10 @@
 package io.github.chuck852.linksonda.ui.checks
 
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
-import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
+import io.github.chuck852.linksonda.domain.ProbeResult
 import kotlin.time.Duration
 
 data class ProbeDraft(
@@ -17,8 +18,9 @@ data class ProbeDraft(
 }
 
 data class ProbeTestOutcome(
-    val outcome: ProbeOutcome,
-    val elapsed: Duration,
+    val result: ProbeResult,
+    val network: NetworkSnapshot?,
+    val elapsed: Duration?,
     val isDemo: Boolean,
 )
 
@@ -47,9 +49,7 @@ sealed interface ProbeEditorStatus {
     data object Running : ProbeEditorStatus
     data class TestCompleted(
         val snapshot: ProbeExecutionSnapshot,
-        val outcome: ProbeOutcome,
-        val elapsed: Duration,
-        val isDemo: Boolean,
+        val test: ProbeTestOutcome,
     ) : ProbeEditorStatus
     data object TestFailed : ProbeEditorStatus
     data object SaveFailed : ProbeEditorStatus

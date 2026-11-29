@@ -2,21 +2,39 @@ package io.github.chuck852.linksonda.ui.profiles
 
 import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.AlertThresholds
+import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.MonitoringSchedule
+import io.github.chuck852.linksonda.domain.NetworkId
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
+import io.github.chuck852.linksonda.domain.NetworkTransport
+import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.NotificationSettings
 import io.github.chuck852.linksonda.domain.Preset
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeContext
+import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeGroup
+import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.FailureReason
+import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
+import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProbeState
 import io.github.chuck852.linksonda.domain.ProbeStatus
+import io.github.chuck852.linksonda.domain.ProbeTiming
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.domain.RestrictionReason
+import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.SocketEndpoint
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewFreshness
 import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
+import java.time.Instant
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,7 +77,7 @@ class ProfileOverviewTest {
         assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
         assertEquals(OverviewFreshness.MISSING, state.freshness)
         assertEquals(OverviewMonitoring.NOT_CONFIGURED, state.monitoring)
-        assertEquals(ManualCheckState.UNAVAILABLE, state.manualCheck)
+        assertEquals(ManualCheckState.IDLE, state.manualCheck)
         assertFalse(state.isDemo)
         assertEquals(tcp, state.probe(tcp.id)?.config)
         assertEquals("dns", state.probe(dns.id)?.id?.value)
@@ -80,5 +98,577 @@ class ProfileOverviewTest {
         assertNull(empty.groups.firstOrNull())
         assertNull(empty.probes.firstOrNull())
         assertEquals("Empty", empty.activeProfile?.name)
+    }
+
+    @Test
+    fun mapsCompletedResultAndRunningLifecycle() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(10))
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = setOf(tcp.key),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(ProbeStatus.UP, item.status)
+        assertEquals(ProbeFreshness.FRESH, item.freshness)
+        assertEquals(ProbeLifecycle.RUNNING, item.state.lifecycle)
+        assertEquals(ManualCheckState.RUNNING, state.manualCheck)
+        assertEquals(OverviewMonitoring.NOT_CONFIGURED, state.monitoring)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    @Test
+    fun restrictedAndSkippedAreNeverDown() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val restricted = completed(
+            tcp,
+            ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED),
+            now,
+        )
+        val skipped = ProbeResult.Skipped(
+            context = ProbeContext(dns.key, null),
+            recordedAt = now,
+            reason = SkipReason.NO_NETWORK,
+        )
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = restricted.context,
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = restricted,
+                ),
+                networklessSkipped = null,
+            ),
+            dns.key to ProbeHistoryState(
+                ProbeState(
+                    context = skipped.context,
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.MISSING,
+                    lastSkipped = skipped,
+                ),
+                networklessSkipped = skipped,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(ProbeStatus.PENDING, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.UNKNOWN, state.probe(dns.id)?.status)
+        assertEquals(SkipReason.NO_NETWORK, state.probe(dns.id)?.lastSkipped?.reason)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    @Test
+    fun failedCompletedResultIsDown() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val failed = completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now)
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = failed.context,
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = failed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    @Test
+    fun completedResultAndNetworklessSkipDoNotMixContexts() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(30))
+        val skipped = ProbeResult.Skipped(
+            context = ProbeContext(tcp.key, null),
+            recordedAt = now.minusSeconds(10),
+            reason = SkipReason.NO_NETWORK,
+        )
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UP,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = skipped,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(completed, item.lastCompleted)
+        assertNull(item.lastSkipped)
+    }
+
+    @Test
+    fun runningKeysFromAnotherProfileDoNotMarkThisProfileRunning() {
+        val other = ProbeConfig(
+            ProbeId("other"),
+            "Other",
+            ProbeRequest.TcpConnect(SocketEndpoint("other.example", 443)),
+            5.minutes,
+        )
+
+        val state = profile.toOverviewUiState(
+            "Other checks",
+            running = setOf(other.key),
+        )
+
+        assertTrue(state.probes.all { it.state.lifecycle == ProbeLifecycle.IDLE })
+        assertEquals(ManualCheckState.IDLE, state.manualCheck)
+    }
+
+    @Test
+    fun networkSummaryUsesCurrentSnapshot() {
+        val network = NetworkSnapshot(
+            id = NetworkId("wifi"),
+            capturedAt = Instant.parse("2026-11-29T12:00:00Z"),
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+
+        val state = profile.toOverviewUiState("Other checks", network = network)
+
+        assertTrue(state.network.contextKnown)
+        assertEquals(setOf(NetworkTransport.WIFI), state.network.transports)
+        assertEquals(NetworkValidation.VALIDATED, state.network.validation)
+    }
+
+    @Test
+    fun oldCompletedResultIsStale() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(601))
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(ProbeFreshness.STALE, state.probe(tcp.id)?.freshness)
+    }
+
+    @Test
+    fun mixedUpAndDownIsPartial() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.first { it.id == "Web" }.status)
+        assertEquals(AggregateStatus.UNAVAILABLE, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
+    }
+
+    @Test
+    fun mixedGroupIsPartial() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val grouped = profile.copy(groups = listOf(ProbeGroup("All", setOf(tcp.id, dns.id))))
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.groups.single().status)
+        assertEquals(2, state.groups.single().totalProbes)
+    }
+
+    @Test
+    fun allDownFreshIsUnavailable() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.UNAVAILABLE, state.aggregateStatus)
+        assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.DOWN, state.probe(dns.id)?.status)
+    }
+
+    @Test
+    fun allUpFreshIsAvailable() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.first { it.id == "Web" }.status)
+    }
+
+    @Test
+    fun staleResultPreventsAvailableAggregate() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now.minusSeconds(601)),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+        assertEquals(ProbeFreshness.STALE, state.probe(dns.id)?.freshness)
+    }
+
+    @Test
+    fun missingResultPreventsAvailableAggregate() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(completed(tcp, ProbeOutcome.Matched, now))
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    @Test
+    fun allDownWithOneStaleIsPartialForProfileAndGroup() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val grouped = profile.copy(groups = listOf(ProbeGroup("All", setOf(tcp.id, dns.id))))
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now.minusSeconds(601)),
+        )
+
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(AggregateStatus.PARTIAL, state.groups.single().status)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+        assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.DOWN, state.probe(dns.id)?.status)
+    }
+
+    @Test
+    fun allDownAcrossSeparateGroupsWithOneStaleIsPartial() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now.minusSeconds(601)),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(AggregateStatus.UNAVAILABLE, state.groups.first { it.id == "Web" }.status)
+        assertEquals(AggregateStatus.PARTIAL, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
+    }
+
+    @Test
+    fun historyForTheCurrentNetworkIsShownInProfileAndGroup() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val grouped = profile.copy(groups = listOf(ProbeGroup("All", setOf(tcp.id, dns.id))))
+        val network = NetworkSnapshot(
+            id = NetworkId("test-network"),
+            capturedAt = now,
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now),
+        )
+
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = network,
+        )
+
+        assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.single().status)
+        assertEquals(ProbeStatus.UP, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.UP, state.probe(dns.id)?.status)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+    }
+
+    @Test
+    fun networklessOnlySkipIsUnknownAndKeepsTheReason() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val network = NetworkSnapshot(
+            id = NetworkId("test-network"),
+            capturedAt = now,
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+        val skipped = ProbeResult.Skipped(
+            context = ProbeContext(dns.key, null),
+            recordedAt = now,
+            reason = SkipReason.NO_NETWORK,
+        )
+        val history = mapOf(
+            dns.key to ProbeHistoryState(
+                current = ProbeState(
+                    context = ProbeContext(dns.key, network.id),
+                    status = ProbeStatus.UNKNOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.MISSING,
+                ),
+                networklessSkipped = skipped,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = network,
+        )
+
+        val item = requireNotNull(state.probe(dns.id))
+        assertEquals(ProbeStatus.UNKNOWN, item.status)
+        assertEquals(SkipReason.NO_NETWORK, item.lastSkipped?.reason)
+        assertEquals(ProbeFreshness.MISSING, item.freshness)
+        assertEquals(OverviewFreshness.MISSING, state.freshness)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+    }
+
+    @Test
+    fun historyFromANetworkIsNotShownWhileTheCurrentNetworkIsUnknown() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now)
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                current = ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UP,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = null,
+        )
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(ProbeStatus.UNKNOWN, item.status)
+        assertNull(item.lastCompleted)
+        assertEquals(ProbeFreshness.MISSING, item.freshness)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+        assertEquals(OverviewFreshness.MISSING, state.freshness)
+    }
+
+    @Test
+    fun historyFromAnotherNetworkIsNotAttachedToTheCurrentNetwork() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now)
+        val otherNetwork = NetworkSnapshot(
+            id = NetworkId("other-network"),
+            capturedAt = now,
+            transports = setOf(NetworkTransport.CELLULAR),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                current = ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UP,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = otherNetwork,
+        )
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(ProbeStatus.UNKNOWN, item.status)
+        assertNull(item.lastCompleted)
+        assertEquals(ProbeFreshness.MISSING, item.freshness)
+        assertEquals(OverviewFreshness.MISSING, state.freshness)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+    }
+
+    private fun testNetwork(now: Instant) = NetworkSnapshot(
+        id = NetworkId("test-network"),
+        capturedAt = now,
+        transports = setOf(NetworkTransport.WIFI),
+        ipFamilies = setOf(IpFamily.IPV4),
+        validation = NetworkValidation.VALIDATED,
+    )
+
+    private fun historyOf(vararg results: ProbeResult) = results.associate { result ->
+        val completed = result as? ProbeResult.Completed
+        val skipped = result as? ProbeResult.Skipped
+        result.context.probe to ProbeHistoryState(
+            current = ProbeState(
+                context = result.context,
+                status = ProbeStatus.UNKNOWN,
+                lifecycle = ProbeLifecycle.IDLE,
+                freshness = if (completed == null) ProbeFreshness.MISSING else ProbeFreshness.FRESH,
+                lastCompleted = completed,
+                lastSkipped = skipped,
+            ),
+            networklessSkipped = skipped?.takeIf {
+                it.context.networkId == null &&
+                    it.reason in setOf(SkipReason.UNSUPPORTED, SkipReason.NO_NETWORK)
+            },
+        )
+    }
+
+    private fun completed(
+        config: ProbeConfig,
+        outcome: ProbeOutcome,
+        recordedAt: Instant,
+    ): ProbeResult.Completed {
+        val network = NetworkSnapshot(
+            id = NetworkId("test-network"),
+            capturedAt = recordedAt,
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+        return ProbeResult.Completed(
+            context = ProbeContext(config.key, network.id),
+            recordedAt = recordedAt,
+            timing = ProbeTiming(1.seconds),
+            outcome = outcome,
+        )
     }
 }

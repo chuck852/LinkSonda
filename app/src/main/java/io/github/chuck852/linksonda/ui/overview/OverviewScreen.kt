@@ -59,6 +59,7 @@ fun OverviewScreen(
     state: OverviewUiState,
     onGroupClick: (GroupUiSummary) -> Unit,
     onRunManualCheck: (() -> Unit)?,
+    onCancelManualCheck: (() -> Unit)? = null,
     onOpenProfiles: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -101,6 +102,7 @@ fun OverviewScreen(
                 state = state.manualCheck,
                 isDemo = state.isDemo,
                 onRun = onRunManualCheck,
+                onCancel = onCancelManualCheck,
             )
         }
     }
@@ -273,6 +275,7 @@ private fun ManualCheckCard(
     state: ManualCheckState,
     isDemo: Boolean,
     onRun: (() -> Unit)?,
+    onCancel: (() -> Unit)?,
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -315,18 +318,26 @@ private fun ManualCheckCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val isRunning = state == ManualCheckState.RUNNING
+            val onClick = if (isRunning) onCancel else onRun
             Button(
-                onClick = { onRun?.invoke() },
-                enabled = onRun != null,
+                onClick = { onClick?.invoke() },
+                enabled = onClick != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                if (!isRunning) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(LinkSondaSpacing.small))
+                }
+                Text(
+                    stringResource(
+                        if (isRunning) R.string.action_cancel else R.string.action_run_check,
+                    ),
                 )
-                Spacer(Modifier.size(LinkSondaSpacing.small))
-                Text(stringResource(R.string.action_run_check))
             }
         }
     }

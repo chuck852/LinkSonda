@@ -52,6 +52,7 @@ import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.TlsVersion
 import io.github.chuck852.linksonda.ui.checks.ProbeDraft
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorError
@@ -630,15 +631,21 @@ private fun EditorStatusText(status: ProbeEditorStatus) {
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
         ) {
             Text(
-                text = stringResource(
-                    R.string.editor_test_result,
-                    outcomeText(status.outcome),
-                    status.elapsed.display(),
-                ),
+                text = when (val result = status.test.result) {
+                    is ProbeResult.Completed -> stringResource(
+                        R.string.editor_test_result,
+                        outcomeText(result.outcome),
+                        result.timing.elapsed.display(),
+                    )
+                    is ProbeResult.Skipped -> stringResource(
+                        R.string.result_skipped,
+                        stringResource(result.reason.label()),
+                    )
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (status.isDemo) {
+            if (status.test.isDemo) {
                 Text(
                     text = stringResource(R.string.editor_test_demo_note),
                     style = MaterialTheme.typography.bodySmall,

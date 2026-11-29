@@ -70,10 +70,10 @@ class OverviewDemoActivity : ComponentActivity() {
                 request = ProbeRunRequest(probe, network, ProbeMode.MANUAL),
                 admission = ProbeAdmission { AdmissionDecision.Allowed },
             )
-            val completed = result as? ProbeResult.Completed
             ProbeTestOutcome(
-                outcome = completed?.outcome ?: ProbeOutcome.Inconclusive(InconclusiveReason.OS_LIMITATION),
-                elapsed = completed?.timing?.elapsed ?: Duration.ZERO,
+                result = result,
+                network = network,
+                elapsed = (result as? ProbeResult.Completed)?.timing?.elapsed,
                 isDemo = true,
             )
         },

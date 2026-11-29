@@ -2,11 +2,20 @@ package io.github.chuck852.linksonda.ui.checks
 
 import io.github.chuck852.linksonda.domain.HttpExpectation
 import io.github.chuck852.linksonda.domain.HttpMethod
+import io.github.chuck852.linksonda.domain.IpFamily
+import io.github.chuck852.linksonda.domain.NetworkId
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
+import io.github.chuck852.linksonda.domain.NetworkTransport
+import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
+import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProbeTiming
 import java.net.URI
+import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
@@ -122,11 +131,28 @@ class ProbeEditorActionsTest {
         timeout = 5.seconds,
     )
 
-    private fun completed(config: ProbeConfig): ProbeEditorStatus.TestCompleted =
-        ProbeEditorStatus.TestCompleted(
-            snapshot = ProbeExecutionSnapshot.of(config),
-            outcome = ProbeOutcome.Matched,
-            elapsed = 35.milliseconds,
-            isDemo = true,
+    private fun completed(config: ProbeConfig): ProbeEditorStatus.TestCompleted {
+        val network = NetworkSnapshot(
+            id = NetworkId("test-network"),
+            capturedAt = Instant.now(),
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
         )
+        val result = ProbeResult.Completed(
+            context = ProbeContext(config.key, network.id),
+            recordedAt = Instant.now(),
+            timing = ProbeTiming(35.milliseconds),
+            outcome = ProbeOutcome.Matched,
+        )
+        return ProbeEditorStatus.TestCompleted(
+            snapshot = ProbeExecutionSnapshot.of(config),
+            test = ProbeTestOutcome(
+                result = result,
+                network = network,
+                elapsed = 35.milliseconds,
+                isDemo = true,
+            ),
+        )
+    }
 }

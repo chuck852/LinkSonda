@@ -53,6 +53,8 @@ fun ProbeDetailsScreen(
     item: ProbeListItem?,
     actions: ProbeActions,
     isDemo: Boolean,
+    history: List<ProbeResult> = emptyList(),
+    isRunning: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (item == null) {
@@ -76,12 +78,12 @@ fun ProbeDetailsScreen(
         verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
         item { HeaderCard(item) }
-        item { ActionsCard(item, actions, isDemo) }
+        item { ActionsCard(item, actions, isDemo, isRunning) }
         item { ConfigurationCard(item) }
         item { ResultCard(item) }
         item { PhasesCard(item) }
         item { ObservationsCard(item) }
-        item { HistoryCard() }
+        item { HistoryCard(history) }
     }
 }
 
@@ -131,7 +133,12 @@ private fun HeaderCard(item: ProbeListItem) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActionsCard(item: ProbeListItem, actions: ProbeActions, isDemo: Boolean) {
+private fun ActionsCard(
+    item: ProbeListItem,
+    actions: ProbeActions,
+    isDemo: Boolean,
+    isRunning: Boolean,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -148,19 +155,28 @@ private fun ActionsCard(item: ProbeListItem, actions: ProbeActions, isDemo: Bool
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
             ) {
-                Button(
-                    onClick = { actions.onRetry?.invoke(item.key) },
-                    enabled = actions.onRetry != null,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.action_retry),
-                        modifier = Modifier.padding(start = LinkSondaSpacing.small),
-                    )
+                if (isRunning) {
+                    Button(
+                        onClick = { actions.onCancel?.invoke(item.key) },
+                        enabled = actions.onCancel != null,
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                } else {
+                    Button(
+                        onClick = { actions.onRetry?.invoke(item.key) },
+                        enabled = actions.onRetry != null,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.action_retry),
+                            modifier = Modifier.padding(start = LinkSondaSpacing.small),
+                        )
+                    }
                 }
                 OutlinedButton(
                     onClick = { actions.onEdit?.invoke(item.key) },
@@ -177,7 +193,7 @@ private fun ActionsCard(item: ProbeListItem, actions: ProbeActions, isDemo: Bool
                     )
                 }
             }
-            if (actions.onRetry == null) {
+            if (!isRunning && actions.onRetry == null) {
                 Text(
                     text = stringResource(R.string.action_retry_unavailable),
                     style = MaterialTheme.typography.bodySmall,
@@ -499,7 +515,7 @@ private fun ObservationsContent(observations: ProbeObservations) {
 }
 
 @Composable
-private fun HistoryCard() {
+private fun HistoryCard(history: List<ProbeResult>) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -512,11 +528,33 @@ private fun HistoryCard() {
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
         ) {
             SectionHeader(stringResource(R.string.probe_details_history_title))
-            Text(
-                text = stringResource(R.string.probe_details_history),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (history.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.probe_details_history),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                history.take(10).forEach { result ->
+                    Column(verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall)) {
+                        Text(
+                            text = result.recordedAt.display(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        when (result) {
+                            is ProbeResult.Completed -> OutcomeText(result)
+                            is ProbeResult.Skipped -> Text(
+                                text = stringResource(
+                                    R.string.result_skipped,
+                                    stringResource(result.reason.label()),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
