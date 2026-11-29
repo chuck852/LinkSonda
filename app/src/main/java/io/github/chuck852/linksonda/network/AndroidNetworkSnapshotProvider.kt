@@ -6,7 +6,6 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import io.github.chuck852.linksonda.domain.IpFamily
-import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.NetworkTransport
@@ -28,6 +27,8 @@ internal class AndroidNetworkSnapshotProvider(
     private val clock: Clock = Clock.systemUTC(),
 ) : NetworkSnapshotProvider {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private var lastNetworkHandle: Long? = null
+    private var lastSnapshot: NetworkSnapshot? = null
     private val mutableCurrent = MutableStateFlow(readSnapshot())
 
     override val current: StateFlow<NetworkSnapshot?> = mutableCurrent.asStateFlow()
@@ -79,7 +80,12 @@ internal class AndroidNetworkSnapshotProvider(
             manager.activeNetwork
         } catch (_: SecurityException) {
             return null
-        } ?: return null
+        }
+        if (network == null) {
+            lastNetworkHandle = null
+            lastSnapshot = null
+            return null
+        }
         val capabilities = try {
             manager.getNetworkCapabilities(network)
         } catch (_: SecurityException) {
@@ -90,8 +96,14 @@ internal class AndroidNetworkSnapshotProvider(
         } catch (_: SecurityException) {
             null
         }
-        val transports = capabilities?.toTransports() ?: setOf(NetworkTransport.OTHER)
-        return NetworkSnapshot(
+        if (capabilities == null || linkProperties == null) {
+            // During handover Android can briefly report the network without its properties.
+            // Reuse the last snapshot for the same network instead of inventing a new id that
+            // would hide just-saved history.
+            return lastSnapshot.takeIf { lastNetworkHandle == network.networkHandle }
+        }
+        val transports = capabilities.toTransports()
+        val snapshot = NetworkSnapshot(
             id = networkIdFor(
                 interfaceName = linkProperties?.interfaceName,
                 transports = transports,
@@ -105,8 +117,11 @@ internal class AndroidNetworkSnapshotProvider(
             capturedAt = clock.instant(),
             transports = transports,
             ipFamilies = linkProperties.toIpFamilies(),
-            validation = capabilities?.toValidation() ?: NetworkValidation.UNKNOWN,
+            validation = capabilities.toValidation(),
         )
+        lastNetworkHandle = network.networkHandle
+        lastSnapshot = snapshot
+        return snapshot
     }
 }
 

@@ -154,6 +154,22 @@ class HttpProbeRunnerTest {
     }
 
     @Test
+    fun cleartextBlockedByPlatformPolicyIsSkippedWithoutNetworkOrAdmission() {
+        LocalHttpServer { _ -> HttpResponseSpec(status = 200) }.use { server ->
+            val admission = RecordingAdmission()
+            val result = runProbe(
+                runner = runner(cleartextPermitted = { false }),
+                request = httpRequest(server.url("/")),
+                admission = admission,
+            )
+
+            assertEquals(SkipReason.UNSUPPORTED, (result as ProbeResult.Skipped).reason)
+            assertTrue(server.calls().isEmpty())
+            assertTrue(admission.attempts.isEmpty())
+        }
+    }
+
+    @Test
     fun redirectRestrictionIsReportedForTheRedirectHop() {
         LocalHttpServer { _ ->
             HttpResponseSpec(
@@ -951,12 +967,13 @@ class HttpProbeRunnerTest {
     private fun runner(
         trustTestTls: Boolean = false,
         hostResolver: HostResolver = SystemHostResolver(),
+        cleartextPermitted: (String) -> Boolean = { true },
     ): HttpProbeRunner {
         val builder = OkHttpClient.Builder()
         if (trustTestTls) {
             builder.sslSocketFactory(TestTls.clientContext.socketFactory, TestTls.clientTrustManager)
         }
-        return HttpProbeRunner(builder.build(), clock, hostResolver)
+        return HttpProbeRunner(builder.build(), clock, hostResolver, cleartextPermitted)
     }
 
     private fun runProbe(

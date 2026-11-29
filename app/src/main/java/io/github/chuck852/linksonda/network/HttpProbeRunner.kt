@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import android.security.NetworkSecurityPolicy
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpMethod
@@ -72,6 +73,9 @@ internal class HttpProbeRunner internal constructor(
     private val baseClient: OkHttpClient,
     private val clock: Clock,
     hostResolver: HostResolver = SystemHostResolver(),
+    private val cleartextPermitted: (String) -> Boolean = { host ->
+        NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
+    },
 ) : ProbeRunner {
     private val resolver = BoundedHostResolver(hostResolver)
 
@@ -122,6 +126,11 @@ internal class HttpProbeRunner internal constructor(
                     state,
                     ProbeOutcome.Failed(FailureReason.DNS),
                 )
+            }
+            if (current.scheme.equals("http", ignoreCase = true) && !cleartextPermitted(host)) {
+                // Android policy blocks cleartext in release. Report an explicit unsupported
+                // result instead of turning the platform policy into a false DOWN.
+                return skipped(request, SkipReason.UNSUPPORTED)
             }
 
             val attempt = ProbeAttempt(

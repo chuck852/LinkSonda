@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val startupLanguage = settingsStore.current().language
+        val startupRetentionDays = settingsStore.current().historyRetentionDays
         if (startupLanguage != AppLanguage.SYSTEM) {
             // SYSTEM is left to the platform picker; an explicit choice is restored here.
             applySystemAppLanguage(startupLanguage)
@@ -78,7 +79,14 @@ class MainActivity : ComponentActivity() {
             val loadedLanguage = settingsStore.current().language
             UpdaterScheduler.sync(this@MainActivity, settingsStore.current().updateChecksEnabled)
             try {
-                (application as LinkSondaApplication).pruneHistoryOnce()
+                // Keep the larger of the startup snapshot and the authoritative value: if
+                // DataStore is unreadable, pruning with the default must not delete history the
+                // last good settings allowed to keep.
+                val retentionDays = maxOf(
+                    startupRetentionDays,
+                    settingsStore.current().historyRetentionDays,
+                )
+                (application as LinkSondaApplication).pruneHistoryOnce(retentionDays)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

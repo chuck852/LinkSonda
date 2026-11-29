@@ -31,12 +31,13 @@ import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
 import java.time.Clock
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Owns the process-wide stores so every Activity reads and writes the same state. */
 class LinkSondaApplication : Application() {
@@ -116,22 +117,19 @@ class LinkSondaApplication : Application() {
         )
     }
 
-    private val historyPruned = AtomicBoolean(false)
+    private val pruneMutex = Mutex()
+    private var historyPruned = false
 
     /**
      * Runs once per process after settings are initialized, so the user's retention choice is
-     * authoritative and Activity recreation does not repeat the transaction.
+     * authoritative and Activity recreation does not repeat the transaction. A cancellation or
+     * failure releases the single-flight gate for the next caller.
      */
-    suspend fun pruneHistoryOnce() {
-        if (!historyPruned.compareAndSet(false, true)) return
-        try {
-            historyMaintenance.prune(settingsStore.current().historyRetentionDays)
-        } catch (cancelled: CancellationException) {
-            historyPruned.set(false)
-            throw cancelled
-        } catch (error: Exception) {
-            historyPruned.set(false)
-            throw error
+    suspend fun pruneHistoryOnce(retentionDays: Int) {
+        pruneMutex.withLock {
+            if (historyPruned) return
+            historyMaintenance.prune(retentionDays)
+            historyPruned = true
         }
     }
 
