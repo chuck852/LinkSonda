@@ -428,6 +428,8 @@
     <string name="checks_open_profiles">Открыть профили</string>
 
     <string name="profile_builtin_title">Встроенные пресеты</string>
+    <string name="profile_builtin_show">Показать пресеты (%1$d)</string>
+    <string name="profile_builtin_hide">Скрыть пресеты</string>
     <string name="profile_builtin_empty_title">Встроенных пресетов пока нет</string>
     <string name="profile_builtin_empty_body">В этой сборке нет проверенных ручных пресетов.</string>
     <string name="profile_preset_meta">%1$s · %2$s</string>

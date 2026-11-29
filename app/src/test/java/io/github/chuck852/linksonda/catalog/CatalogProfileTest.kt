@@ -21,7 +21,7 @@ class CatalogProfileTest {
         assertEquals(profile.preset.probes.single().id, profile.groups.single().probeIds.single())
         assertTrue(profile.preset.probes.single().id.value.contains("cloudflare-dns-doh"))
         assertNotEquals(target.config!!.id, profile.preset.probes.single().id)
-        assertEquals(target.config!!.request, profile.preset.probes.single().request)
+        assertEquals(target.config.request, profile.preset.probes.single().request)
     }
 
     @Test
@@ -33,6 +33,16 @@ class CatalogProfileTest {
         val quad9 = BuiltInCatalog.targets.single { it.catalogId == "quad9-dns-udp" }
         assertThrows(IllegalArgumentException::class.java) {
             catalogTargetToProfile(quad9, ProfileId("profile-quad9"))
+        }
+    }
+
+    @Test
+    fun everyExposedPresetMaterializes() {
+        BuiltInCatalog.exposedTargets.forEach { target ->
+            val profile = catalogTargetToProfile(target, ProfileId("profile-${target.catalogId}"))
+            assertEquals(target.name, profile.name)
+            assertEquals(1, profile.preset.probes.size)
+            assertEquals(target.config!!.request, profile.preset.probes.single().request)
         }
     }
 

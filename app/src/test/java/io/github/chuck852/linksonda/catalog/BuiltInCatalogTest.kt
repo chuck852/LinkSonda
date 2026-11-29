@@ -4,6 +4,7 @@ import io.github.chuck852.linksonda.domain.ProbeRequest.DirectDns
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverHttps
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverTls
 import io.github.chuck852.linksonda.domain.DnsTransport
+import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -32,7 +33,8 @@ class BuiltInCatalogTest {
 
     @Test
     fun matchesTheCatalogSource() {
-        assertEquals("2026.11.28", BuiltInCatalog.version)
+        val document = Json.parseToJsonElement(source.readText()).jsonObject
+        assertEquals(document.getValue("catalogVersion").jsonPrimitive.content, BuiltInCatalog.version)
         assertEquals(
             entries.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet(),
             BuiltInCatalog.targets.map { it.catalogId }.toSet(),
@@ -60,7 +62,15 @@ class BuiltInCatalogTest {
                 entry.getValue("expectedResponse").jsonPrimitive.content,
                 target.expectedResponse,
             )
-            if (target.approval == CatalogApproval.DISABLED) {
+            assertEquals(
+                entry["blockedRegions"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty(),
+                target.blockedRegions,
+            )
+            assertEquals(target.approval, target.identity.approval)
+            assertEquals(target.limits, target.identity.limits)
+            assertEquals(target.targetKey, target.identity.allowedTargets.single())
+            assertEquals(target.protocol, target.identity.allowedProtocols.single().name)
+            if (target.approval == ProbeEndpointApproval.DISABLED) {
                 assertNull(target.config)
                 assertFalse(target.exposed)
             } else {
@@ -73,7 +83,8 @@ class BuiltInCatalogTest {
     fun exposesOnlyManualApprovedPresetsOutsideQuad9() {
         val exposed = BuiltInCatalog.targets.filter(CatalogTarget::exposed)
         assertEquals(11, exposed.size)
-        assertTrue(exposed.all { it.approval == CatalogApproval.MANUAL_ONLY })
+        assertTrue(exposed.all { it.approval == ProbeEndpointApproval.MANUAL_ONLY })
+        assertTrue(exposed.none { it.blockedRegions.isNotEmpty() })
         assertTrue(exposed.none { it.catalogId.startsWith("quad9-") })
         assertEquals(
             setOf(
@@ -113,6 +124,29 @@ class BuiltInCatalogTest {
         assertEquals("one.one.one.one", dot.resolver.host)
         assertEquals(853, dot.resolver.port)
         assertEquals("one.one.one.one", dot.serverName)
+
+        BuiltInCatalog.exposedTargets.forEach { target ->
+            val config = target.config ?: error("missing config for ${target.catalogId}")
+            val host = target.address.substringBefore(':')
+            when (target.protocol) {
+                "DNS_UDP" -> {
+                    val request = config.request as DirectDns
+                    assertEquals(host, request.resolver.host)
+                    assertEquals(53, request.resolver.port)
+                    assertEquals(DnsTransport.UDP, request.transport)
+                }
+                "DOT" -> {
+                    val request = config.request as DnsOverTls
+                    assertEquals(host, request.resolver.host)
+                    assertEquals(853, request.resolver.port)
+                }
+                "DOH" -> assertEquals(
+                    target.address,
+                    (config.request as DnsOverHttps).resolver.toString(),
+                )
+                else -> error("unexpected exposed protocol ${target.protocol}")
+            }
+        }
     }
 
     @Test

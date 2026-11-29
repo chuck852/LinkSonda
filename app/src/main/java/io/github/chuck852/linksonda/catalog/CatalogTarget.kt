@@ -1,6 +1,10 @@
 package io.github.chuck852.linksonda.catalog
 
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
+import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
+import io.github.chuck852.linksonda.domain.ProbeEndpointLimits
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeRequest.DirectDns
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverHttps
@@ -13,26 +17,6 @@ import java.net.URI
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** The catalog status from `docs/endpoints/catalog.json`; no other state can become runnable. */
-enum class CatalogApproval {
-    MANUAL_ONLY,
-    BACKGROUND_APPROVED,
-    UNVERIFIED,
-    DISABLED,
-}
-
-data class CatalogLimits(
-    val minimumInterval: Duration? = null,
-    val endpointDailyLimit: Int? = null,
-    val groupDailyLimit: Int? = null,
-) {
-    init {
-        require(minimumInterval == null || minimumInterval > Duration.ZERO)
-        require(endpointDailyLimit == null || endpointDailyLimit >= 0)
-        require(groupDailyLimit == null || groupDailyLimit >= 0)
-    }
-}
-
 /**
  * One typed entry from the checked-in endpoint catalog. [config] is present for every
  * MANUAL_ONLY entry, including the region-gated Quad9 entries, so the execution policy can
@@ -44,11 +28,13 @@ data class CatalogTarget(
     val protocol: String,
     val address: String,
     val admissionGroup: String,
-    val approval: CatalogApproval,
-    val limits: CatalogLimits,
+    val approval: ProbeEndpointApproval,
+    val limits: ProbeEndpointLimits,
     val regionGroup: String,
+    val blockedRegions: Set<String> = emptySet(),
     val expectedResponse: String,
     val targetKey: String,
+    val identity: ProbeEndpointIdentity,
     val config: ProbeConfig?,
     val exposed: Boolean,
 ) {
@@ -59,7 +45,9 @@ data class CatalogTarget(
         require(address.isNotBlank())
         require(admissionGroup.isNotBlank())
         require(targetKey.isNotBlank())
-        require(!exposed || (config != null && approval == CatalogApproval.MANUAL_ONLY))
+        require(identity.approval == approval)
+        require(!exposed || (config != null && approval == ProbeEndpointApproval.MANUAL_ONLY))
+        require(!exposed || blockedRegions.isEmpty())
     }
 }
 
@@ -77,7 +65,7 @@ object BuiltInCatalog {
             protocol = "DNS_UDP",
             address = "1.1.1.1:53",
             group = "cloudflare-1-1-1-1",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
@@ -92,7 +80,7 @@ object BuiltInCatalog {
             protocol = "DOT",
             address = "one.one.one.one:853",
             group = "cloudflare-1-1-1-1",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
@@ -107,7 +95,7 @@ object BuiltInCatalog {
             protocol = "DOH",
             address = "https://cloudflare-dns.com/dns-query",
             group = "cloudflare-1-1-1-1",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
@@ -122,11 +110,12 @@ object BuiltInCatalog {
             protocol = "DNS_UDP",
             address = "9.9.9.9:53",
             group = "quad9",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "DNS response with matching transaction ID and question; NOERROR plus a valid A/AAAA answer for the canonical control name; NXDOMAIN only for a deliberately non-existent name.",
             config = dnsUdp("quad9-dns-udp", "9.9.9.9", 53),
             exposed = false,
@@ -137,11 +126,12 @@ object BuiltInCatalog {
             protocol = "DOT",
             address = "dns.quad9.net:853",
             group = "quad9",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "DNS response with matching transaction ID and question; NOERROR plus a valid A/AAAA answer for the canonical control name; NXDOMAIN only for a deliberately non-existent name.",
             config = dnsOverTls("quad9-dns-dot", "dns.quad9.net", 853),
             exposed = false,
@@ -152,11 +142,12 @@ object BuiltInCatalog {
             protocol = "DOH",
             address = "https://dns.quad9.net/dns-query",
             group = "quad9",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 96,
             groupDailyLimit = 288,
             regionGroup = "GLOBAL",
+            blockedRegions = setOf("FR"),
             expectedResponse = "HTTP/2 200 with application/dns-message and a valid DNS answer; HTTP/1.1 is retired. Redirects are not followed.",
             config = dnsOverHttps("quad9-dns-doh", "https://dns.quad9.net/dns-query"),
             exposed = false,
@@ -167,7 +158,7 @@ object BuiltInCatalog {
             protocol = "DNS_UDP",
             address = "208.67.222.222:53",
             group = "opendns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 144,
             groupDailyLimit = 288,
@@ -182,7 +173,7 @@ object BuiltInCatalog {
             protocol = "DOH",
             address = "https://dns.opendns.com/dns-query",
             group = "opendns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 144,
             groupDailyLimit = 288,
@@ -197,7 +188,7 @@ object BuiltInCatalog {
             protocol = "DNS_UDP",
             address = "8.8.8.8:53",
             group = "google-public-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 40,
             groupDailyLimit = 120,
@@ -212,7 +203,7 @@ object BuiltInCatalog {
             protocol = "DOT",
             address = "dns.google:853",
             group = "google-public-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 40,
             groupDailyLimit = 120,
@@ -227,7 +218,7 @@ object BuiltInCatalog {
             protocol = "DOH",
             address = "https://dns.google/dns-query",
             group = "google-public-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 40,
             groupDailyLimit = 120,
@@ -242,7 +233,7 @@ object BuiltInCatalog {
             protocol = "DNS_UDP",
             address = "77.88.8.8:53",
             group = "yandex-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 4,
             groupDailyLimit = 12,
@@ -257,7 +248,7 @@ object BuiltInCatalog {
             protocol = "DOT",
             address = "common.dot.dns.yandex.net:853",
             group = "yandex-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 4,
             groupDailyLimit = 12,
@@ -272,7 +263,7 @@ object BuiltInCatalog {
             protocol = "DOH",
             address = "https://common.dot.dns.yandex.net/dns-query",
             group = "yandex-dns",
-            approval = CatalogApproval.MANUAL_ONLY,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
             minimumIntervalSeconds = 300,
             endpointDailyLimit = 4,
             groupDailyLimit = 12,
@@ -290,11 +281,12 @@ private fun target(
     protocol: String,
     address: String,
     group: String,
-    approval: CatalogApproval,
+    approval: ProbeEndpointApproval,
     minimumIntervalSeconds: Int?,
     endpointDailyLimit: Int,
     groupDailyLimit: Int,
     regionGroup: String,
+    blockedRegions: Set<String> = emptySet(),
     expectedResponse: String,
     config: ProbeConfig?,
     exposed: Boolean,
@@ -305,17 +297,49 @@ private fun target(
     address = address,
     admissionGroup = group,
     approval = approval,
-    limits = CatalogLimits(
+    limits = ProbeEndpointLimits(
         minimumInterval = minimumIntervalSeconds?.seconds,
         endpointDailyLimit = endpointDailyLimit,
         groupDailyLimit = groupDailyLimit,
     ),
     regionGroup = regionGroup,
+    blockedRegions = blockedRegions,
     expectedResponse = expectedResponse,
     targetKey = "$protocol:$address",
+    identity = endpointIdentity(protocol, address, group, approval, minimumIntervalSeconds, endpointDailyLimit, groupDailyLimit, "$protocol:$address"),
     config = config,
     exposed = exposed,
 )
+
+private fun endpointIdentity(
+    protocol: String,
+    address: String,
+    group: String,
+    approval: ProbeEndpointApproval,
+    minimumIntervalSeconds: Int?,
+    endpointDailyLimit: Int,
+    groupDailyLimit: Int,
+    targetKey: String,
+): ProbeEndpointIdentity {
+    val host = if (address.startsWith("http://") || address.startsWith("https://")) {
+        requireNotNull(URI(address).host) { "Catalog address has no host: $address" }
+    } else {
+        address.substringBeforeLast(':')
+    }.lowercase()
+    return ProbeEndpointIdentity(
+        endpointKey = host,
+        infrastructureKey = host,
+        admissionGroup = group,
+        approval = approval,
+        allowedProtocols = setOf(ProbeProtocol.valueOf(protocol)),
+        allowedTargets = setOf(targetKey),
+        limits = ProbeEndpointLimits(
+            minimumInterval = minimumIntervalSeconds?.seconds,
+            endpointDailyLimit = endpointDailyLimit,
+            groupDailyLimit = groupDailyLimit,
+        ),
+    )
+}
 
 private fun dnsUdp(id: String, host: String, port: Int): ProbeConfig = ProbeConfig(
     id = ProbeId("catalog:$id"),
@@ -359,7 +383,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://cp.cloudflare.com/",
         group = "cloudflare-captive-portal",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -374,7 +398,7 @@ private val disabledTargets = listOf(
         protocol = "DNS_UDP",
         address = "94.140.14.14:53",
         group = "adguard-dns",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -389,7 +413,7 @@ private val disabledTargets = listOf(
         protocol = "DOT",
         address = "dns.adguard-dns.com:853",
         group = "adguard-dns",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -404,7 +428,7 @@ private val disabledTargets = listOf(
         protocol = "DOH",
         address = "https://dns.adguard-dns.com/dns-query",
         group = "adguard-dns",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -419,7 +443,7 @@ private val disabledTargets = listOf(
         protocol = "HTTP",
         address = "http://connectivitycheck.gstatic.com/generate_204",
         group = "android-system-validation",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -434,7 +458,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://www.google.com/generate_204",
         group = "android-system-validation",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -449,7 +473,7 @@ private val disabledTargets = listOf(
         protocol = "HTTP",
         address = "http://www.msftconnecttest.com/connecttest.txt",
         group = "microsoft-ncsi",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -464,7 +488,7 @@ private val disabledTargets = listOf(
         protocol = "HTTP",
         address = "http://www.msftncsi.com/ncsi.txt",
         group = "microsoft-ncsi",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -479,7 +503,7 @@ private val disabledTargets = listOf(
         protocol = "DNS_UDP",
         address = "dns.msftncsi.com:53",
         group = "microsoft-ncsi",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -494,7 +518,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://ya.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -509,7 +533,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://vk.com/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -524,7 +548,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://mail.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -539,7 +563,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://www.gosuslugi.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -554,7 +578,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://ria.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -569,7 +593,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://rt.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
@@ -584,7 +608,7 @@ private val disabledTargets = listOf(
         protocol = "HTTPS",
         address = "https://sber.ru/",
         group = "ru-web-controls",
-        approval = CatalogApproval.DISABLED,
+        approval = ProbeEndpointApproval.DISABLED,
         minimumIntervalSeconds = null,
         endpointDailyLimit = 0,
         groupDailyLimit = 0,
