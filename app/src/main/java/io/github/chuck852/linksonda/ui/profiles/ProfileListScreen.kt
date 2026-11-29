@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.catalog.CatalogTarget
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.SectionHeader
@@ -55,9 +56,12 @@ fun ProfileListScreen(
     onEdit: (MonitoringProfile) -> Unit,
     onCopy: (MonitoringProfile) -> Unit,
     onDelete: (MonitoringProfile) -> Unit,
+    builtInPresets: List<CatalogTarget> = emptyList(),
+    onCopyPreset: (CatalogTarget) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showBuiltIn by rememberSaveable { mutableStateOf(false) }
     val pendingDelete = profiles.firstOrNull { it.id.value == pendingDeleteId }
 
     LazyColumn(
@@ -65,12 +69,40 @@ fun ProfileListScreen(
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
-        item { SectionHeader(stringResource(R.string.profile_builtin_title)) }
         item {
-            EmptyState(
-                title = R.string.profile_builtin_empty_title,
-                body = R.string.profile_builtin_empty_body,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeader(stringResource(R.string.profile_builtin_title))
+                if (builtInPresets.isNotEmpty()) {
+                    TextButton(onClick = { showBuiltIn = !showBuiltIn }) {
+                        Text(
+                            stringResource(
+                                if (showBuiltIn) {
+                                    R.string.profile_builtin_hide
+                                } else {
+                                    R.string.profile_builtin_show
+                                },
+                                builtInPresets.size,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (builtInPresets.isEmpty()) {
+            item {
+                EmptyState(
+                    title = R.string.profile_builtin_empty_title,
+                    body = R.string.profile_builtin_empty_body,
+                )
+            }
+        } else if (showBuiltIn) {
+            items(builtInPresets, key = { it.catalogId }) { target ->
+                BuiltInPresetCard(target = target, onCopy = { onCopyPreset(target) })
+            }
         }
         item {
             Row(
@@ -155,6 +187,72 @@ fun ProfileListScreen(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BuiltInPresetCard(
+    target: CatalogTarget,
+    onCopy: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(LinkSondaSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        ) {
+            Text(
+                text = target.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.profile_preset_meta, target.protocol, target.address),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
+            ) {
+                Text(
+                    text = stringResource(R.string.profile_preset_manual),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                target.limits.minimumInterval?.let { interval ->
+                    Text(
+                        text = stringResource(
+                            R.string.profile_preset_interval,
+                            interval.inWholeSeconds,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (target.regionGroup != "GLOBAL") {
+                    Text(
+                        text = stringResource(
+                            R.string.profile_preset_region,
+                            target.regionGroup,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedButton(onClick = onCopy) {
+                Text(stringResource(R.string.profile_preset_use))
+            }
+        }
     }
 }
 

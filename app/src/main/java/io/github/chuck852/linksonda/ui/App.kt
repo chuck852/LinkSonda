@@ -48,6 +48,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.catalog.BuiltInCatalog
+import io.github.chuck852.linksonda.catalog.CatalogTarget
+import io.github.chuck852.linksonda.catalog.catalogTargetToProfile
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
@@ -199,6 +202,8 @@ fun LinkSondaApp(
         val profileCreateFailedMessage = stringResource(R.string.profile_create_failed)
         val profileCopiedMessage = stringResource(R.string.profile_copied)
         val profileCopyFailedMessage = stringResource(R.string.profile_copy_failed)
+        val presetCreatedMessage = stringResource(R.string.profile_preset_created)
+        val presetFailedMessage = stringResource(R.string.profile_preset_failed)
         val profileActivatedMessage = stringResource(R.string.profile_activated)
         val profileDeletedMessage = stringResource(R.string.profile_deleted)
         val profileDeleteFailedMessage = stringResource(R.string.profile_delete_failed)
@@ -290,6 +295,21 @@ fun LinkSondaApp(
                 val copied = persistProfile(copy)
                 snackbarHostState.showSnackbar(
                     if (copied) profileCopiedMessage else profileCopyFailedMessage,
+                )
+            }
+        }
+        val onCopyBuiltInPreset: (CatalogTarget) -> Unit = preset@{ target ->
+            if (onSaveProfile == null || !target.exposed) return@preset
+            scope.launch {
+                val profile = runCatching {
+                    catalogTargetToProfile(
+                        target = target,
+                        profileId = ProfileId("profile-${UUID.randomUUID()}"),
+                    )
+                }.getOrNull()
+                val copied = profile != null && persistProfile(profile)
+                snackbarHostState.showSnackbar(
+                    if (copied) presetCreatedMessage else presetFailedMessage,
                 )
             }
         }
@@ -464,6 +484,8 @@ fun LinkSondaApp(
                             },
                             onCopy = onCopyProfile,
                             onDelete = onDeleteProfileAction,
+                            builtInPresets = BuiltInCatalog.exposedTargets,
+                            onCopyPreset = onCopyBuiltInPreset,
                         )
 
                         AppTab.HISTORY -> HistoryScreen()
