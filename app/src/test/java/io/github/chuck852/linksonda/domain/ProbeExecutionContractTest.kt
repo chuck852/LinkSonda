@@ -3,6 +3,7 @@ package io.github.chuck852.linksonda.domain
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -70,6 +71,42 @@ class ProbeExecutionContractTest {
                     identity.copy(endpointKey = invalid)
                 }
             }
+    }
+
+    @Test
+    fun hostNormalizationIsDeterministicWithoutDns() {
+        assertEquals("example.com", normalizeHost("Example.COM."))
+        assertEquals("xn--bcher-kva.example", normalizeHost("bücher.example"))
+        assertEquals("2001:db8::1", normalizeHost("2001:0db8:0:0:0:0:0:1"))
+        assertEquals("2001:db8::1", normalizeHost("2001:db8:0::1"))
+        assertEquals("192.168.1.1", normalizeHost("192.168.1.1"))
+        assertNull(normalizeHost("192.168.001.1"))
+        assertNull(normalizeHost("256.1.1.1"))
+        listOf("foo..bar", "-host", "host-", "a".repeat(64) + ".example", "http://example.com", "user@example.com")
+            .forEach { assertNull(it, normalizeHost(it)) }
+    }
+
+    @Test
+    fun executionTargetRequiresAllowedProtocolAndConcreteTarget() {
+        val identity = ProbeEndpointIdentity(
+            endpointKey = "example.com",
+            infrastructureKey = "example.com",
+            admissionGroup = "test",
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
+            allowedProtocols = setOf(ProbeProtocol.HTTPS),
+            allowedTargets = setOf("https://example.com/"),
+        )
+
+        assertEquals(
+            "https://example.com/",
+            ProbeExecutionTarget(identity, ProbeProtocol.HTTPS, "https://example.com/").targetKey,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ProbeExecutionTarget(identity, ProbeProtocol.HTTP, "https://example.com/")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProbeExecutionTarget(identity, ProbeProtocol.HTTPS, "https://other.example/")
+        }
     }
 
     @Test
