@@ -39,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -207,6 +208,33 @@ class ProbeExecutionCoordinatorTest {
         provider.captureGate?.complete(Unit)
         runBlocking { awaitIdle(coordinator) }
         assertEquals(1, gateway.calls.size)
+        assertEquals(1, results.saved.size)
+    }
+
+    @Test
+    fun secondRunWhileProbesRunRecordsBusyError() {
+        val probe = config("busy")
+        val gate = CompletableDeferred<Unit>()
+        val gateway = FakeGateway { config, _ ->
+            gate.await()
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        runBlocking {
+            withTimeout(5_000) {
+                while (gateway.calls.isEmpty()) delay(1)
+            }
+        }
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+
+        assertEquals(
+            "Another manual run is in progress",
+            coordinator.state.value.errors[probe.key],
+        )
+        gate.complete(Unit)
+        runBlocking { awaitIdle(coordinator) }
         assertEquals(1, results.saved.size)
     }
 

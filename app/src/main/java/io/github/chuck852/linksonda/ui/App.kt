@@ -221,8 +221,19 @@ fun LinkSondaApp(
         val profileEditorStateHolder = rememberSaveableStateHolder()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+        var shownExecutionErrors by remember { mutableStateOf(emptySet<String>()) }
         LaunchedEffect(executionState?.errors) {
-            executionState?.errors?.values?.firstOrNull()?.let { snackbarHostState.showSnackbar(it) }
+            val errors = executionState?.errors.orEmpty()
+            if (errors.isEmpty()) {
+                shownExecutionErrors = emptySet()
+                return@LaunchedEffect
+            }
+            val visible = errors.entries.associate { "${it.key}:${it.value}" to it.value }
+            val fresh = visible.keys - shownExecutionErrors
+            if (fresh.isNotEmpty()) {
+                shownExecutionErrors += fresh
+                snackbarHostState.showSnackbar(visible.getValue(fresh.first()))
+            }
         }
         var editorBusy by remember { mutableStateOf(false) }
         var profileEditorBusy by remember { mutableStateOf(false) }
@@ -263,7 +274,7 @@ fun LinkSondaApp(
                 executionActions.runManualCheck != null &&
                 currentOverview.manualCheck != ManualCheckState.RUNNING -> {
                 val profile = activeStoredProfile
-                { executionActions.runManualCheck?.invoke(profile) }
+                { executionActions.runManualCheck(profile) }
             }
             else -> null
         }
@@ -276,7 +287,7 @@ fun LinkSondaApp(
                     currentOverview.probes
                         .map { it.key }
                         .filter { it in runningKeys }
-                        .forEach { key -> executionActions.cancel?.invoke(key) }
+                        .forEach { key -> executionActions.cancel(key) }
                 }
             } else {
                 null

@@ -18,6 +18,7 @@ import io.github.chuck852.linksonda.domain.ProbeGroup
 import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
@@ -174,6 +175,29 @@ class ProfileOverviewTest {
         assertEquals(ProbeStatus.PENDING, state.probe(tcp.id)?.status)
         assertEquals(ProbeStatus.UNKNOWN, state.probe(dns.id)?.status)
         assertEquals(SkipReason.NO_NETWORK, state.probe(dns.id)?.lastSkipped?.reason)
+    }
+
+    @Test
+    fun failedCompletedResultIsDown() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val failed = completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now)
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = failed.context,
+                    status = ProbeStatus.DOWN,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = failed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
+        assertEquals(AggregateStatus.UNAVAILABLE, state.aggregateStatus)
     }
 
     @Test

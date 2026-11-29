@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -64,15 +65,18 @@ class ProbeExecutionCoordinator(
         )
 
     fun run(profile: MonitoringProfile, mode: ProbeMode) {
-        if (!launchGate.tryLock()) return
         val keys = profile.preset.probes.map { it.key }
+        if (!launchGate.tryLock()) {
+            rejectBusy(keys)
+            return
+        }
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         scope.launch {
             try {
                 val capture = captureOrRecord(keys) as? CaptureResult.Captured ?: return@launch
-                profile.preset.probes.forEach { config ->
+                profile.preset.probes.mapNotNull { config ->
                     start(config, mode, semaphore, capture.snapshot)
-                }
+                }.joinAll()
             } finally {
                 launchGate.unlock()
             }
@@ -80,14 +84,23 @@ class ProbeExecutionCoordinator(
     }
 
     fun retry(config: ProbeConfig, mode: ProbeMode) {
-        if (!launchGate.tryLock()) return
+        if (!launchGate.tryLock()) {
+            rejectBusy(setOf(config.key))
+            return
+        }
         scope.launch {
             try {
                 val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
-                start(config, mode, semaphore = null, captured = capture.snapshot)
+                start(config, mode, semaphore = null, captured = capture.snapshot)?.join()
             } finally {
                 launchGate.unlock()
             }
+        }
+    }
+
+    private fun rejectBusy(keys: Collection<ProbeKey>) {
+        progress.update { current ->
+            current.copy(errors = current.errors + keys.associateWith { "Another manual run is in progress" })
         }
     }
 
@@ -138,7 +151,7 @@ class ProbeExecutionCoordinator(
         mode: ProbeMode,
         semaphore: Semaphore?,
         captured: NetworkSnapshot?,
-    ) {
+    ): Job? {
         val key = config.key
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -167,10 +180,11 @@ class ProbeExecutionCoordinator(
         }
         if (!registered) {
             job.cancel()
-            return
+            return null
         }
         job.invokeOnCompletion { finish(key, job) }
         job.start()
+        return job
     }
 
     private fun finish(key: ProbeKey, job: Job?) {
@@ -185,6 +199,7 @@ class ProbeExecutionCoordinator(
 
     private suspend fun execute(config: ProbeConfig, mode: ProbeMode, captured: NetworkSnapshot?) {
         val outcome = bind(gateway.execute(config, mode), captured)
+        currentCoroutineContext().ensureActive()
         results.saveResult(outcome.result, outcome.network)
     }
 
