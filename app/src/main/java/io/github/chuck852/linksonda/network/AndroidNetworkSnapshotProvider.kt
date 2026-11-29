@@ -100,24 +100,40 @@ internal class AndroidNetworkSnapshotProvider(
     }
 }
 
-private fun NetworkCapabilities.toTransports(): Set<NetworkTransport> = buildSet {
-    if (hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) add(NetworkTransport.WIFI)
-    if (hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add(NetworkTransport.CELLULAR)
-    if (hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add(NetworkTransport.ETHERNET)
-    if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add(NetworkTransport.VPN)
+private fun NetworkCapabilities.toTransports(): Set<NetworkTransport> = networkTransports(
+    wifi = hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+    cellular = hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+    ethernet = hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+    vpn = hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+)
+
+private fun NetworkCapabilities.toValidation(): NetworkValidation = networkValidation(
+    captivePortal = hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+    validated = hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+    internet = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+)
+
+internal fun networkTransports(
+    wifi: Boolean,
+    cellular: Boolean,
+    ethernet: Boolean,
+    vpn: Boolean,
+): Set<NetworkTransport> = buildSet {
+    if (wifi) add(NetworkTransport.WIFI)
+    if (cellular) add(NetworkTransport.CELLULAR)
+    if (ethernet) add(NetworkTransport.ETHERNET)
+    if (vpn) add(NetworkTransport.VPN)
     if (isEmpty()) add(NetworkTransport.OTHER)
 }
 
-private fun NetworkCapabilities.toValidation(): NetworkValidation = when {
-    hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) ->
-        NetworkValidation.CAPTIVE_PORTAL
-
-    hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ->
-        NetworkValidation.VALIDATED
-
-    hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ->
-        NetworkValidation.UNVALIDATED
-
+internal fun networkValidation(
+    captivePortal: Boolean,
+    validated: Boolean,
+    internet: Boolean,
+): NetworkValidation = when {
+    captivePortal -> NetworkValidation.CAPTIVE_PORTAL
+    validated -> NetworkValidation.VALIDATED
+    internet -> NetworkValidation.UNVALIDATED
     else -> NetworkValidation.UNKNOWN
 }
 
