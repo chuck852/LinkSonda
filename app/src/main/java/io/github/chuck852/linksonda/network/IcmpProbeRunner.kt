@@ -7,8 +7,10 @@ import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -92,7 +94,15 @@ internal class IcmpProbeRunner internal constructor(
         }
 
         for (index in 0 until probe.packetCount) {
-            val decision = admission.authorize(ProbeAttempt(host, host))
+            val decision = admission.authorize(
+                ProbeAttempt(
+                    targetKey = ProbeTargetKey.icmp(host),
+                    protocol = ProbeProtocol.ICMP,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = host,
+                    infrastructureKey = host,
+                ),
+            )
             if (decision is AdmissionDecision.Denied) {
                 return if (state.received >= probe.minimumReplies) {
                     completed(request, startNanos, state, ProbeOutcome.Matched)

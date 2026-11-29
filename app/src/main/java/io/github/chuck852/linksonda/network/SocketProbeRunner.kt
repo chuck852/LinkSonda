@@ -6,15 +6,18 @@ import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProbeTiming
 import io.github.chuck852.linksonda.domain.SkipReason
+import io.github.chuck852.linksonda.domain.SocketEndpoint
 import io.github.chuck852.linksonda.domain.TlsObservation
 import io.github.chuck852.linksonda.domain.TlsVersion
 import java.io.IOException
@@ -127,7 +130,13 @@ internal class SocketProbeRunner internal constructor(
             candidates = listOf(address)
         } else {
             val decision = admission.authorize(
-                ProbeAttempt(endpointKey = host, infrastructureKey = "system-dns"),
+                ProbeAttempt(
+                    targetKey = ProbeTargetKey.dnsBootstrap(host),
+                    protocol = ProbeProtocol.DNS_SYSTEM,
+                    role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                    endpointKey = host,
+                    infrastructureKey = "system-dns",
+                ),
             )
             if (decision is AdmissionDecision.Denied) {
                 return skipped(request, decision)
@@ -181,8 +190,15 @@ internal class SocketProbeRunner internal constructor(
 
         var lastFailure: ProbeOutcome? = null
         for (address in candidates) {
+            val protocol = probe.protocol()
             val decision = admission.authorize(
-                ProbeAttempt(endpointKey = host, infrastructureKey = host),
+                ProbeAttempt(
+                    targetKey = ProbeTargetKey.socket(protocol, SocketEndpoint(host, endpoint.port)),
+                    protocol = protocol,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = host,
+                    infrastructureKey = host,
+                ),
             )
             if (decision is AdmissionDecision.Denied) {
                 return skipped(request, decision)

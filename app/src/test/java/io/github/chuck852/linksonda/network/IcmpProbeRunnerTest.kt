@@ -11,10 +11,12 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -62,7 +64,18 @@ class IcmpProbeRunnerTest {
             ),
             completed.observations.icmp,
         )
-        assertEquals(listOf(ProbeAttempt("127.0.0.1", "127.0.0.1")), admission.attempts)
+        assertEquals(
+            listOf(
+                ProbeAttempt(
+                    targetKey = "ICMP:127.0.0.1",
+                    protocol = ProbeProtocol.ICMP,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "127.0.0.1",
+                    infrastructureKey = "127.0.0.1",
+                ),
+            ),
+            admission.attempts,
+        )
         assertEquals(
             listOf("/system/bin/ping", "-c", "1", "-W", "2", "127.0.0.1"),
             process.commands.single(),
@@ -273,7 +286,18 @@ class IcmpProbeRunnerTest {
         )
 
         assertEquals(ProbeOutcome.Matched, completed(result).outcome)
-        assertEquals(listOf(ProbeAttempt("example.com", "example.com")), admission.attempts)
+        assertEquals(
+            listOf(
+                ProbeAttempt(
+                    targetKey = "ICMP:example.com",
+                    protocol = ProbeProtocol.ICMP,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "example.com",
+                    infrastructureKey = "example.com",
+                ),
+            ),
+            admission.attempts,
+        )
         assertEquals("example.com", process.commands.single().last())
     }
 

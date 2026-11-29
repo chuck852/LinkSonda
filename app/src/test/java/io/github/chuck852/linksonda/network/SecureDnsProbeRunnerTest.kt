@@ -13,10 +13,12 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -82,9 +84,28 @@ class SecureDnsProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed.outcome)
             assertEquals(DnsObservation(0, 1, false), completed.observations.dns)
             assertEquals(IpFamily.IPV4, completed.observations.connectedIpFamily)
+            val dohTarget = "DOH:${server.url("/dns-query")}/example.test/1"
             assertEquals(2, admission.attempts.size)
-            assertEquals(ProbeAttempt("example.test", "127.0.0.1"), admission.attempts[0])
-            assertEquals(ProbeAttempt("127.0.0.1", "127.0.0.1"), admission.attempts[1])
+            assertEquals(
+                ProbeAttempt(
+                    targetKey = dohTarget,
+                    protocol = ProbeProtocol.DOH,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "example.test",
+                    infrastructureKey = "127.0.0.1",
+                ),
+                admission.attempts[0],
+            )
+            assertEquals(
+                ProbeAttempt(
+                    targetKey = dohTarget,
+                    protocol = ProbeProtocol.DOH,
+                    role = ProbeAttemptRole.TRANSPORT,
+                    endpointKey = "127.0.0.1",
+                    infrastructureKey = "127.0.0.1",
+                ),
+                admission.attempts[1],
+            )
         }
     }
 
@@ -313,8 +334,26 @@ class SecureDnsProbeRunnerTest {
             assertEquals("localhost", server.sni())
             assertTrue(server.awaitReceived())
             assertEquals(2, admission.attempts.size)
-            assertEquals(ProbeAttempt("127.0.0.1", "127.0.0.1"), admission.attempts[0])
-            assertEquals(ProbeAttempt("example.test", "127.0.0.1"), admission.attempts[1])
+            assertEquals(
+                ProbeAttempt(
+                    targetKey = "DOT:127.0.0.1:${server.port}/localhost/example.test/1",
+                    protocol = ProbeProtocol.DOT,
+                    role = ProbeAttemptRole.TRANSPORT,
+                    endpointKey = "127.0.0.1",
+                    infrastructureKey = "127.0.0.1",
+                ),
+                admission.attempts[0],
+            )
+            assertEquals(
+                ProbeAttempt(
+                    targetKey = "DOT:127.0.0.1:${server.port}/localhost/example.test/1",
+                    protocol = ProbeProtocol.DOT,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "example.test",
+                    infrastructureKey = "127.0.0.1",
+                ),
+                admission.attempts[1],
+            )
         }
     }
 
@@ -385,9 +424,27 @@ class SecureDnsProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
             assertEquals(
                 listOf(
-                    ProbeAttempt("resolver.test", "system-dns"),
-                    ProbeAttempt("resolver.test", "resolver.test"),
-                    ProbeAttempt("example.test", "resolver.test"),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:resolver.test",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "resolver.test",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DOT:resolver.test:${server.port}/localhost/example.test/1",
+                        protocol = ProbeProtocol.DOT,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "resolver.test",
+                        infrastructureKey = "resolver.test",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DOT:resolver.test:${server.port}/localhost/example.test/1",
+                        protocol = ProbeProtocol.DOT,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "example.test",
+                        infrastructureKey = "resolver.test",
+                    ),
                 ),
                 admission.attempts,
             )
@@ -629,11 +686,30 @@ class SecureDnsProbeRunnerTest {
             val completed = completed(result)
             assertEquals(ProbeOutcome.Matched, completed.outcome)
             assertEquals(IpFamily.IPV4, completed.observations.connectedIpFamily)
+            val dohTarget = "DOH:https://localhost:${server.port}/dns-query/example.test/1"
             assertEquals(
                 listOf(
-                    ProbeAttempt("example.test", "localhost"),
-                    ProbeAttempt("localhost", "system-dns"),
-                    ProbeAttempt("localhost", "localhost"),
+                    ProbeAttempt(
+                        targetKey = dohTarget,
+                        protocol = ProbeProtocol.DOH,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "example.test",
+                        infrastructureKey = "localhost",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:localhost",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "localhost",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = dohTarget,
+                        protocol = ProbeProtocol.DOH,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "localhost",
+                        infrastructureKey = "localhost",
+                    ),
                 ),
                 admission.attempts,
             )
@@ -665,11 +741,30 @@ class SecureDnsProbeRunnerTest {
             )
 
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
+            val dohTarget = "DOH:https://localhost:${server.port}/dns-query/example.test/1"
             assertEquals(
                 listOf(
-                    ProbeAttempt("example.test", "localhost"),
-                    ProbeAttempt("localhost", "system-dns"),
-                    ProbeAttempt("localhost", "localhost"),
+                    ProbeAttempt(
+                        targetKey = dohTarget,
+                        protocol = ProbeProtocol.DOH,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "example.test",
+                        infrastructureKey = "localhost",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:localhost",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "localhost",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = dohTarget,
+                        protocol = ProbeProtocol.DOH,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "localhost",
+                        infrastructureKey = "localhost",
+                    ),
                 ),
                 admission.attempts,
             )
