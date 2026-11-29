@@ -13,6 +13,7 @@ import io.github.chuck852.linksonda.domain.NetworkValidation
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.time.Clock
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +27,10 @@ internal class AndroidNetworkSnapshotProvider(
     context: Context,
     private val clock: Clock = Clock.systemUTC(),
 ) : NetworkSnapshotProvider {
+    private data class CachedNetwork(val handle: Long, val snapshot: NetworkSnapshot)
+
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private var lastNetworkHandle: Long? = null
-    private var lastSnapshot: NetworkSnapshot? = null
+    private val cachedNetwork = AtomicReference<CachedNetwork?>(null)
     private val mutableCurrent = MutableStateFlow(readSnapshot())
 
     override val current: StateFlow<NetworkSnapshot?> = mutableCurrent.asStateFlow()
@@ -82,8 +84,7 @@ internal class AndroidNetworkSnapshotProvider(
             return null
         }
         if (network == null) {
-            lastNetworkHandle = null
-            lastSnapshot = null
+            cachedNetwork.set(null)
             return null
         }
         val capabilities = try {
@@ -98,9 +99,15 @@ internal class AndroidNetworkSnapshotProvider(
         }
         if (capabilities == null || linkProperties == null) {
             // During handover Android can briefly report the network without its properties.
-            // Reuse the last snapshot for the same network instead of inventing a new id that
+            // Reuse a recent snapshot for the same network instead of inventing a new id that
             // would hide just-saved history.
-            return lastSnapshot.takeIf { lastNetworkHandle == network.networkHandle }
+            val cached = cachedNetwork.get()
+            val age = cached?.let {
+                java.time.Duration.between(it.snapshot.capturedAt, clock.instant()).seconds
+            }
+            return cached
+                ?.takeIf { it.handle == network.networkHandle && age != null && age in 0..10 }
+                ?.snapshot
         }
         val transports = capabilities.toTransports()
         val snapshot = NetworkSnapshot(
@@ -119,8 +126,7 @@ internal class AndroidNetworkSnapshotProvider(
             ipFamilies = linkProperties.toIpFamilies(),
             validation = capabilities.toValidation(),
         )
-        lastNetworkHandle = network.networkHandle
-        lastSnapshot = snapshot
+        cachedNetwork.set(CachedNetwork(network.networkHandle, snapshot))
         return snapshot
     }
 }
