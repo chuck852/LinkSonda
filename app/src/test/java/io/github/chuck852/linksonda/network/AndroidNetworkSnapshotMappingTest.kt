@@ -45,6 +45,33 @@ class AndroidNetworkSnapshotMappingTest {
         assertEquals(first, reordered)
         assertTrue(first.value.startsWith("android:"))
         assertNotEquals(first, otherNetwork)
+        assertNotEquals(
+            first,
+            networkIdFor(
+                interfaceName = "eth0",
+                transports = transports,
+                gateways = listOf("192.168.1.1"),
+                dnsServers = listOf("192.168.1.1", "1.1.1.1"),
+            ),
+        )
+        assertNotEquals(
+            first,
+            networkIdFor(
+                interfaceName = "wlan0",
+                transports = setOf(NetworkTransport.CELLULAR),
+                gateways = listOf("192.168.1.1"),
+                dnsServers = listOf("192.168.1.1", "1.1.1.1"),
+            ),
+        )
+        assertNotEquals(
+            first,
+            networkIdFor(
+                interfaceName = "wlan0",
+                transports = transports,
+                gateways = listOf("192.168.1.1"),
+                dnsServers = listOf("8.8.8.8"),
+            ),
+        )
     }
 
     @Test
