@@ -4,6 +4,7 @@ import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAdmissionGate
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
 import io.github.chuck852.linksonda.domain.ProbeEndpointPolicyIndex
@@ -39,6 +40,7 @@ class AdmissionController(
     private val clock: Clock = Clock.systemUTC(),
     private val random: Random = Random.Default,
     private val effectiveLimits: (ProbeEndpointIdentity) -> EffectiveAdmissionLimits = policy::limitsFor,
+    private val userHttpsApproved: (ProbeExecutionTarget) -> Boolean = { false },
 ) : ProbeAdmissionGate {
     private val inMemoryCooldowns = ConcurrentHashMap<String, Instant>()
     private val logger = Logger.getLogger(AdmissionController::class.java.name)
@@ -47,7 +49,8 @@ class AdmissionController(
         target: ProbeExecutionTarget,
         mode: ProbeMode,
     ): AdmissionDecision {
-        approvalDenial(target.identity, target.protocol, target.targetKey, mode)?.let { return it }
+        val localApproval = mode == ProbeMode.BACKGROUND && isLocallyApproved(target)
+        approvalDenial(target.identity, target.protocol, target.targetKey, mode, localApproval)?.let { return it }
         return try {
             val now = clock.instant()
             val snapshot = store.snapshot()
@@ -55,9 +58,9 @@ class AdmissionController(
                 AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
             } else {
                 cooldownDenial(target.identity, snapshot, now)
-                    ?: globalDenial(snapshot, effectiveLimits(target.identity), now)
-                    ?: AdmissionDecision.Allowed
-            }
+                    ?: if (localApproval) quotaDenial(target.identity, snapshot, now, checkGroupInterval = true)
+                    else globalDenial(snapshot, effectiveLimits(target.identity), now)
+            } ?: AdmissionDecision.Allowed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -69,15 +72,18 @@ class AdmissionController(
     override fun scoped(target: ProbeExecutionTarget, mode: ProbeMode): ProbeAdmission =
         ScopedAdmission(this, target, mode)
 
-    internal suspend fun authorizeAttempt(
+    private suspend fun authorizeAttempt(
         initial: ProbeExecutionTarget,
         mode: ProbeMode,
         attempt: ProbeAttempt,
+        primaryAdmitted: Boolean,
         firstGroupAttempt: (String) -> Boolean,
     ): AdmissionDecision {
+        if (mode == ProbeMode.BACKGROUND && attempt.role == ProbeAttemptRole.REDIRECT) {
+            return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
+        }
         val identity = resolveIdentity(attempt)
             ?: return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
-        approvalDenial(identity, attempt.protocol, attempt.targetKey, mode)?.let { return it }
         val checkGroupInterval = firstGroupAttempt(groupAdmissionScope(identity.admissionGroup))
         val context = currentCoroutineContext()
         return try {
@@ -87,7 +93,12 @@ class AdmissionController(
                     AdmissionUpdate(snapshot, AdmissionDecision.Denied(SkipReason.NOT_ALLOWED))
                 } else {
                     val now = clock.instant()
-                    val denied = cooldownDenial(identity, snapshot, now)
+                    // Check the live grant inside the ledger transaction, after any wait for it.
+                    val localApproval = mode == ProbeMode.BACKGROUND &&
+                        (attempt.role == ProbeAttemptRole.PRIMARY || primaryAdmitted) &&
+                        canUseLocalApproval(initial, attempt, identity) && isLocallyApproved(initial)
+                    val denied = approvalDenial(identity, attempt.protocol, attempt.targetKey, mode, localApproval)
+                        ?: cooldownDenial(identity, snapshot, now)
                         ?: quotaDenial(identity, snapshot, now, checkGroupInterval)
                     if (denied != null) {
                         AdmissionUpdate(snapshot, denied)
@@ -186,19 +197,49 @@ class AdmissionController(
         protocol: ProbeProtocol,
         targetKey: String,
         mode: ProbeMode,
+        localApproval: Boolean,
     ): AdmissionDecision.Denied? {
         if (protocol !in identity.allowedProtocols || targetKey !in identity.allowedTargets) {
             return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
         }
         val allowed = when (identity.approval) {
             ProbeEndpointApproval.BACKGROUND_APPROVED -> true
-            ProbeEndpointApproval.MANUAL_ONLY -> mode == ProbeMode.MANUAL
+            ProbeEndpointApproval.MANUAL_ONLY -> mode == ProbeMode.MANUAL || localApproval
             ProbeEndpointApproval.UNVERIFIED,
             ProbeEndpointApproval.DISABLED,
             -> false
         }
         return if (allowed) null else AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
     }
+
+    private fun isLocallyApproved(target: ProbeExecutionTarget): Boolean {
+        val host = target.identity.endpointKey
+        return target.protocol == ProbeProtocol.HTTPS && target.identity.isUserHost(host) && userHttpsApproved(target)
+    }
+
+    private fun canUseLocalApproval(
+        initial: ProbeExecutionTarget,
+        attempt: ProbeAttempt,
+        identity: ProbeEndpointIdentity,
+    ): Boolean {
+        val host = initial.identity.endpointKey
+        if (normalizeHost(attempt.endpointKey) != host) return false
+        return when (attempt.role) {
+            ProbeAttemptRole.PRIMARY, ProbeAttemptRole.TRANSPORT ->
+                attempt.protocol == ProbeProtocol.HTTPS && attempt.targetKey == initial.targetKey &&
+                    normalizeHost(attempt.infrastructureKey) == host && identity.isUserHost(host)
+
+            ProbeAttemptRole.DNS_BOOTSTRAP ->
+                attempt.protocol == ProbeProtocol.DNS_SYSTEM && attempt.targetKey == ProbeTargetKey.dnsBootstrap(host) &&
+                    identity.admissionGroup == SYSTEM_DNS && attempt.infrastructureKey == SYSTEM_DNS
+
+            else -> false
+        }
+    }
+
+    private fun ProbeEndpointIdentity.isUserHost(host: String): Boolean =
+        approval == ProbeEndpointApproval.MANUAL_ONLY && endpointKey == host &&
+            infrastructureKey == host && admissionGroup == "user:$host"
 
     private fun scopesFor(identity: ProbeEndpointIdentity): List<String> = listOf(
         groupAdmissionScope(identity.admissionGroup),
@@ -326,10 +367,11 @@ class AdmissionController(
     ) : ProbeAdmission {
         /** Atomically records the first attempt of each group claimed by this run. */
         private val claimedGroups = ConcurrentHashMap.newKeySet<String>()
+        @Volatile private var primaryAdmitted = false
 
         override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision {
             var claim: String? = null
-            val decision = controller.authorizeAttempt(initial, mode, attempt) { group ->
+            val decision = controller.authorizeAttempt(initial, mode, attempt, primaryAdmitted) { group ->
                 if (claimedGroups.add(group)) {
                     claim = group
                     true
@@ -339,6 +381,10 @@ class AdmissionController(
             }
             if (decision is AdmissionDecision.Denied) {
                 claim?.let(claimedGroups::remove)
+            } else if (attempt.role == ProbeAttemptRole.PRIMARY &&
+                attempt.targetKey == initial.targetKey && attempt.protocol == initial.protocol
+            ) {
+                primaryAdmitted = true
             }
             return decision
         }

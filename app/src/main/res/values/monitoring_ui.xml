@@ -2,7 +2,7 @@
 <resources>
     <string name="monitoring_card_title">Background monitoring</string>
     <string name="monitoring_select_profile">Select a profile to start a session.</string>
-    <string name="monitoring_no_eligible">This profile has no enabled checks approved for background use. Manual checks are still available.</string>
+    <string name="monitoring_no_eligible">To set up monitoring, open the details of a saved HTTPS check you have permission to monitor and approve background requests.</string>
     <string name="monitoring_start_not_allowed">Android did not allow the service to start. Open LinkSonda and try again.</string>
     <string name="monitoring_service_failed">The monitoring service ended with an error.</string>
     <string name="monitoring_interrupted_hint">Start a new session when you are ready.</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="monitoring_card_title">Фоновый мониторинг</string>
     <string name="monitoring_select_profile">Выберите профиль, чтобы запустить сессию.</string>
-    <string name="monitoring_no_eligible">В профиле нет включённых проверок с фоновым допуском. Ручные проверки доступны.</string>
+    <string name="monitoring_no_eligible">Чтобы настроить мониторинг, откройте детали сохранённой HTTPS-проверки, которую вы вправе выполнять, и разрешите фоновые запросы.</string>
     <string name="monitoring_start_not_allowed">Android не разрешил запустить службу. Откройте LinkSonda и повторите попытку.</string>
     <string name="monitoring_service_failed">Служба мониторинга завершилась с ошибкой.</string>
     <string name="monitoring_interrupted_hint">Запустите новую сессию, когда будете готовы.</string>

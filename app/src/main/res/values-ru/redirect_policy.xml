@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inconclusive_background_redirect_blocked">Фоновые проверки останавливаются на перенаправлении</string>
+</resources>

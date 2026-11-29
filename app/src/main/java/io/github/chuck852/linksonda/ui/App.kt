@@ -56,6 +56,8 @@ import io.github.chuck852.linksonda.catalog.CatalogTarget
 import io.github.chuck852.linksonda.catalog.catalogTargetToProfile
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.network.UserHttpsApprovalTarget
+import io.github.chuck852.linksonda.network.approvalTargetFromKey
 import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
@@ -104,6 +106,8 @@ import io.github.chuck852.linksonda.ui.profiles.ProfileEditorScreen
 import io.github.chuck852.linksonda.ui.profiles.ProfileListScreen
 import io.github.chuck852.linksonda.ui.profiles.toOverviewUiState
 import io.github.chuck852.linksonda.ui.screens.ChecksScreen
+import io.github.chuck852.linksonda.ui.screens.ApprovedHttpsRequestsSection
+import io.github.chuck852.linksonda.ui.screens.HttpsBackgroundApprovalCard
 import io.github.chuck852.linksonda.ui.screens.FirstRunScreen
 import io.github.chuck852.linksonda.ui.screens.HistoryScreen
 import io.github.chuck852.linksonda.ui.screens.ProbeDetailsScreen
@@ -152,6 +156,10 @@ internal fun LinkSondaApp(
     monitoringState: MonitoringState? = null,
     monitoringEligible: Boolean = false,
     monitoringActions: MonitoringActions? = null,
+    approvedHttpsKeys: Set<String> = emptySet(),
+    httpsApprovalTarget: (ProbeConfig) -> UserHttpsApprovalTarget? = { null },
+    onSetHttpsApproval: (suspend (ProfileId, ProbeKey, String, Boolean) -> Boolean)? = null,
+    onRevokeHttpsApproval: (suspend (String) -> Boolean)? = null,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
@@ -693,12 +701,22 @@ internal fun LinkSondaApp(
 
                     is AppRoute.ProbeDetails -> {
                         val item = currentOverview.probe(ProbeId(route.probeId))
+                        val target = item?.config?.let(httpsApprovalTarget)
                         ProbeDetailsScreen(
                             item = item,
                             actions = probeActions,
                             isDemo = currentOverview.isDemo,
                             history = item?.let { recentHistory[it.key] } ?: emptyList(),
                             isRunning = item?.key?.let { it in runningKeys } == true,
+                            backgroundApprovalContent = if (item != null && target != null && activeStoredProfile != null &&
+                                onSetHttpsApproval != null
+                            ) {
+                                {
+                                    HttpsBackgroundApprovalCard(target, target.targetKey in approvedHttpsKeys) { approved ->
+                                        onSetHttpsApproval(activeStoredProfile.id, item.key, target.targetKey, approved)
+                                    }
+                                }
+                            } else null,
                         )
                     }
 
@@ -853,6 +871,14 @@ internal fun LinkSondaApp(
                         onSettingsChange = onSettingsChange,
                         updaterState = updaterState,
                         updaterActions = updaterActions,
+                        backgroundApprovalContent = onRevokeHttpsApproval?.let { revoke ->
+                            {
+                                val targets = remember(approvedHttpsKeys) {
+                                    approvedHttpsKeys.sorted().mapNotNull(::approvalTargetFromKey)
+                                }
+                                ApprovedHttpsRequestsSection(targets, revoke)
+                            }
+                        },
                     )
                 }
             }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="https_background_approval_title">Background HTTPS requests</string>
+    <string name="https_background_approval_allowed">Approved with limits</string>
+    <string name="https_background_approval_missing">No approval for this request</string>
+    <string name="https_background_approval_revoked">Approval revoked</string>
+    <string name="https_background_approval_request">Exact request · %1$s</string>
+    <string name="https_background_approval_limits">Minimum interval: %1$d s. Attempt limits per 24 h: endpoint %2$d, group %3$d, app %4$d. App per minute: %5$d.</string>
+    <string name="https_background_approval_limit_details">DNS and connection attempts count. Cooldowns and server responses can require a longer wait. Background monitoring stops at redirects.</string>
+    <string name="https_background_approval_allow">Allow background requests</string>
+    <string name="https_background_approval_revoke">Revoke approval</string>
+    <string name="https_background_approval_confirm_title">Approve this exact HTTPS request?</string>
+    <string name="https_background_approval_attestation">Confirm that you own this endpoint or have permission to send these background requests. Approval applies to this exact URL and method on this device. An edited URL or method needs its own approval.</string>
+    <string name="https_background_approval_confirm">Confirm approval</string>
+    <string name="https_background_approval_error">Could not save the change. Try again.</string>
+    <string name="https_background_approval_settings_title">Approved HTTPS requests</string>
+    <string name="https_background_approval_settings_empty">There are no approved background requests. You can approve a saved HTTPS request in Check details.</string>
+    <string name="https_background_approval_settings_summary">These approvals apply across profiles on this device. Revoking an approval prevents new background attempts for that request. An already admitted operation can finish if the session continues.</string>
+</resources>

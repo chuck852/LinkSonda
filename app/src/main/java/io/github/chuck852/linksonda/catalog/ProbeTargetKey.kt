@@ -69,11 +69,12 @@ internal fun webHost(url: URI): String {
 internal fun webTargetKey(url: URI): String {
     val scheme = requireNotNull(url.scheme).lowercase()
     val host = webHost(url)
+    val authority = if (':' in host) "[$host]" else host
     val defaultPort = if (scheme == "https") 443 else 80
     val port = url.port.takeUnless { it == -1 || it == defaultPort }?.let { ":$it" }.orEmpty()
     val path = url.rawPath.takeUnless { it.isNullOrEmpty() } ?: "/"
     val query = url.rawQuery?.let { "?$it" }.orEmpty()
-    return "$scheme://$host$port$path$query"
+    return "$scheme://$authority$port$path$query"
 }
 
 private fun hostPort(value: String, port: Int): String = "${host(value)}:$port"

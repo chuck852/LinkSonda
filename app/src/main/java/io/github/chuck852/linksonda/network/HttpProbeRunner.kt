@@ -12,6 +12,7 @@ import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
@@ -171,8 +172,11 @@ internal class HttpProbeRunner internal constructor(
             }
 
             val httpRequest = try {
+                val approvedUrl = if (request.mode == ProbeMode.BACKGROUND) {
+                    approvalTargetFromKey(attempt.targetKey)?.url
+                } else null
                 Request.Builder()
-                    .url(current.toString())
+                    .url(approvedUrl ?: current.toString())
                     .method(probe.method.name, null)
                     .build()
             } catch (error: IllegalArgumentException) {
@@ -254,7 +258,11 @@ internal class HttpProbeRunner internal constructor(
                         request,
                         startNanos,
                         state,
-                        ProbeOutcome.Restricted(blocked.reason, until),
+                        if (request.mode == ProbeMode.BACKGROUND && blocked.status in 300..399) {
+                            ProbeOutcome.Inconclusive(InconclusiveReason.BACKGROUND_REDIRECT_BLOCKED)
+                        } else {
+                            ProbeOutcome.Restricted(blocked.reason, until)
+                        },
                         http = HttpObservation(blocked.status),
                     )
                 }
@@ -268,6 +276,15 @@ internal class HttpProbeRunner internal constructor(
 
             response.use { received ->
                 val status = received.code
+                if (request.mode == ProbeMode.BACKGROUND && status in 300..399) {
+                    return completed(
+                        request,
+                        startNanos,
+                        state,
+                        ProbeOutcome.Inconclusive(InconclusiveReason.BACKGROUND_REDIRECT_BLOCKED),
+                        http = HttpObservation(status),
+                    )
+                }
                 val restriction = received.httpRestrictionReason()
                 if (restriction != null) {
                     val until = retryAt(received.header("Retry-After"), clock)

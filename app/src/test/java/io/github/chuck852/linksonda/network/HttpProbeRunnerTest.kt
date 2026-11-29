@@ -5,6 +5,7 @@ import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpExpectation
 import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.HttpObservation
+import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
@@ -152,6 +153,31 @@ class HttpProbeRunnerTest {
             assertEquals("HTTP:GET:${server.url("/start")}", admission.attempts[0].targetKey)
             assertEquals(ProbeAttemptRole.REDIRECT, admission.attempts[1].role)
             assertEquals("HTTP:GET:${server.url("/final")}", admission.attempts[1].targetKey)
+        }
+    }
+
+    @Test
+    fun backgroundHttpsKeepsTheFirst3xxAndNeverAsksToFollowLocation() {
+        for (status in listOf(302, 304, 399)) {
+            LocalHttpServer(https = true) {
+                HttpResponseSpec(status = status, headers = mapOf("Location" to "/separately-approved"))
+            }.use { server ->
+                // This gate would admit either URL. The runner must still stop at the first hop.
+                val admission = RecordingAdmission()
+                val result = completed(
+                    runProbe(
+                        runner(trustTestTls = true),
+                        httpRequest(server.url("/start"), expected = 200..399),
+                        admission = admission,
+                        mode = ProbeMode.BACKGROUND,
+                    ),
+                )
+
+                assertEquals(ProbeOutcome.Inconclusive(InconclusiveReason.BACKGROUND_REDIRECT_BLOCKED), result.outcome)
+                assertEquals(HttpObservation(status), result.observations.http)
+                assertEquals(listOf("/start"), server.calls().map { it.path })
+                assertEquals(listOf(ProbeAttemptRole.PRIMARY), admission.attempts.map { it.role })
+            }
         }
     }
 
@@ -1112,8 +1138,9 @@ class HttpProbeRunnerTest {
         request: ProbeRequest,
         timeout: Duration = 3.seconds,
         admission: ProbeAdmission = RecordingAdmission(),
+        mode: ProbeMode = ProbeMode.MANUAL,
     ): ProbeResult = runBlocking {
-        runner.run(probeRunRequest(request, timeout), admission)
+        runner.run(probeRunRequest(request, timeout).copy(mode = mode), admission)
     }
 
     private fun httpRequest(

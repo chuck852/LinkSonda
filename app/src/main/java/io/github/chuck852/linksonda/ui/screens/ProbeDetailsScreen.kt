@@ -60,6 +60,7 @@ fun ProbeDetailsScreen(
     history: List<ProbeResult> = emptyList(),
     isRunning: Boolean = false,
     modifier: Modifier = Modifier,
+    backgroundApprovalContent: (@Composable () -> Unit)? = null,
 ) {
     if (item == null) {
         LazyColumn(
@@ -83,6 +84,9 @@ fun ProbeDetailsScreen(
     ) {
         item { HeaderCard(item, isDemo) }
         item { ActionsCard(item, actions, isDemo, isRunning) }
+        if (backgroundApprovalContent != null) {
+            item { backgroundApprovalContent() }
+        }
         item { ConfigurationCard(item) }
         item { ResultCard(item) }
         item { PhasesCard(item) }
