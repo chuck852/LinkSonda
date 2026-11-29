@@ -52,7 +52,7 @@ The adaptive theme uses this confirmed profile summary. The status applies to th
 | System DNS | Confirmed system DNS failure and a successful alternate DNS check for the same question and expectation. Resolver policy, caches and paths can differ. |
 | Protocol filtering | A successful TCP check and a confirmed TLS failure at the same configured host and port and observed IP family. This supports a phase-specific difference. Endpoint addresses, certificate, TLS configuration and policy can differ. |
 | Captive portal | Current Android network validation reports a captive portal. Android is the source of that observation. |
-| Regional restrictions | Insufficient until comparable independently verified regional controls exist. Names of editable groups do not establish geography or cause. |
+| Regional restrictions | Always returns `INSUFFICIENT`. [#81](https://github.com/chuck852/LinkSonda/issues/81) needs comparable observations and a separate interpretation contract and rule. [#20](https://github.com/chuck852/LinkSonda/issues/20) supplies measurement evidence. Editable group names have no geographic authority. |
 | Service error | Observed HTTP 5xx with an unexpected-status outcome. A server or intermediary returned HTTP and the check's expectation was unmet. |
 
 The UI shows the related checks and facts, their evaluation time and network, and the limits of each inference. Restricted responses and policy skips give no outage evidence. No diagnostic rule issues requests. Foreground monitoring, incident history and notifications have separate integration work.
