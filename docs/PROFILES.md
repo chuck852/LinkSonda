@@ -42,7 +42,7 @@ Groups are created with their first check. A group can be renamed; it disappears
 - First run lists the stored profiles and their check count/interval. Choosing a profile saves its id; choosing manual checks keeps the selection empty. Neither choice starts monitoring.
 - A check editor opened from a profile targets that profile, including a profile that is not active.
 
-The profile editor has no network controls. Saving, copying or activating a profile starts no request and no background work. This build sends no check traffic and shows only UNKNOWN/MISSING check states in the production overview.
+Saving, copying or activating a profile starts no requests or background work. The overview shows the active profile's saved results. A manual run or an explicit editor test uses the shared admission controller.
 
 ## Persistence and tests
 
