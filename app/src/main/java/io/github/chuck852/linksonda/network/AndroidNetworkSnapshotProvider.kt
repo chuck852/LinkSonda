@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.provider.Settings
+import androidx.core.content.edit
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
@@ -159,8 +160,11 @@ internal class AndroidNetworkSnapshotProvider(
             if (statusId == null || sessionIdentity != identity) {
                 statusId = UUID.randomUUID().toString()
                 sessionIdentity = identity
-                if (bootCount >= 0) preferences.edit().putString("identity", identity)
-                    .putString("session", statusId).commit()
+                // Persist once at the session boundary before a scoped result can be committed.
+                if (bootCount >= 0) preferences.edit(commit = true) {
+                    putString("identity", identity)
+                    putString("session", statusId)
+                }
             }
             StatusNetworkSession(requireNotNull(statusId), it.id)
         }
@@ -175,7 +179,10 @@ internal class AndroidNetworkSnapshotProvider(
         sessionIdentity = null
         statusId = null
         mutableStatusSession.value = null
-        if (bootCount >= 0) preferences.edit().remove("identity").remove("session").commit()
+        if (bootCount >= 0) preferences.edit(commit = true) {
+            remove("identity")
+            remove("session")
+        }
     }
 
     private fun updateCallbackNetwork(network: Network, update: (CallbackNetwork) -> CallbackNetwork) {

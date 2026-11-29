@@ -79,7 +79,7 @@
     <string name="diagnostics_context">%1$s · evaluated %2$s</string>
     <string name="diagnostics_network">%1$s · %2$s</string>
     <string name="diagnostics_observation">%1$s · %2$s · %3$s · %4$s</string>
-    <string name="diagnostics_http_response">HTTP %1$d response received</string>
+    <string name="diagnostics_http_response">HTTP response received · status %1$d</string>
     <string name="diagnostics_dns_response">DNS response code %1$d</string>
     <string name="diagnostics_tls_phase">TLS phase %1$s</string>
     <string name="diagnostics_android_observed">Android network report at %1$s</string>
