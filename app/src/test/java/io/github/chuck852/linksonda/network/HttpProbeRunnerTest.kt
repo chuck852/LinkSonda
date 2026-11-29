@@ -12,11 +12,13 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -66,7 +68,18 @@ class HttpProbeRunnerTest {
             assertNotNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
             assertNotNull(completed.timing.phases[ProbePhase.HTTP_FIRST_BYTE])
             assertNull(completed.timing.phases[ProbePhase.TLS_HANDSHAKE])
-            assertEquals(listOf(ProbeAttempt("127.0.0.1", "127.0.0.1")), admission.attempts)
+            assertEquals(
+                listOf(
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:${server.url("/check")}",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "127.0.0.1",
+                        infrastructureKey = "127.0.0.1",
+                    ),
+                ),
+                admission.attempts,
+            )
             assertEquals(1, server.calls().size)
             assertNull(server.failure())
         }
@@ -124,7 +137,10 @@ class HttpProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
             assertEquals(listOf("/start", "/final"), server.calls().map { it.path })
             assertEquals(2, admission.attempts.size)
-            assertEquals(admission.attempts[0], admission.attempts[1])
+            assertEquals(ProbeAttemptRole.PRIMARY, admission.attempts[0].role)
+            assertEquals("HTTP:GET:${server.url("/start")}", admission.attempts[0].targetKey)
+            assertEquals(ProbeAttemptRole.REDIRECT, admission.attempts[1].role)
+            assertEquals("HTTP:GET:${server.url("/final")}", admission.attempts[1].targetKey)
         }
     }
 
@@ -372,10 +388,34 @@ class HttpProbeRunnerTest {
             assertEquals(1, server.calls().size)
             assertEquals(
                 listOf(
-                    ProbeAttempt("multi.test", "multi.test"),
-                    ProbeAttempt("multi.test", "system-dns"),
-                    ProbeAttempt("multi.test", "multi.test"),
-                    ProbeAttempt("multi.test", "multi.test"),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:multi.test",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
                 ),
                 admission.attempts,
             )

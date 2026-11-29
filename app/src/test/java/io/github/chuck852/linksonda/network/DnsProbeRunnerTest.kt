@@ -14,11 +14,13 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -75,7 +77,18 @@ class DnsProbeRunnerTest {
         assertEquals(1, dns.answerCount)
         assertNotNull(completed.timing.phases[ProbePhase.DNS])
         assertNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
-        assertEquals(listOf(ProbeAttempt("host.test", "system-dns")), admission.attempts)
+        assertEquals(
+            listOf(
+                ProbeAttempt(
+                    targetKey = "DNS_SYSTEM:host.test/1",
+                    protocol = ProbeProtocol.DNS_SYSTEM,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "host.test",
+                    infrastructureKey = "system-dns",
+                ),
+            ),
+            admission.attempts,
+        )
     }
 
     @Test
@@ -333,7 +346,7 @@ class DnsProbeRunnerTest {
     }
 
     @Test
-    fun directDnsAdmissionKeysIgnorePortTransportAndQuestionType() {
+    fun directDnsTargetKeysCarryPortTransportAndQuestionType() {
         TcpDnsServer(handler = { query ->
             dnsResponse(query, answerCount = 1, answerBytes = aaaaRecord())
         }).use { tcp ->
@@ -365,8 +378,20 @@ class DnsProbeRunnerTest {
                 assertEquals(ProbeOutcome.Matched, completed(tcpResult).outcome)
                 assertEquals(
                     listOf(
-                        ProbeAttempt("direct.test", "127.0.0.1"),
-                        ProbeAttempt("direct.test", "127.0.0.1"),
+                        ProbeAttempt(
+                            targetKey = "DNS_UDP:127.0.0.1:${udp.port}/direct.test/1",
+                            protocol = ProbeProtocol.DNS_UDP,
+                            role = ProbeAttemptRole.PRIMARY,
+                            endpointKey = "direct.test",
+                            infrastructureKey = "127.0.0.1",
+                        ),
+                        ProbeAttempt(
+                            targetKey = "DNS_TCP:127.0.0.1:${tcp.port}/direct.test/28",
+                            protocol = ProbeProtocol.DNS_TCP,
+                            role = ProbeAttemptRole.PRIMARY,
+                            endpointKey = "direct.test",
+                            infrastructureKey = "127.0.0.1",
+                        ),
                     ),
                     admission.attempts,
                 )
@@ -391,7 +416,18 @@ class DnsProbeRunnerTest {
             assertEquals(DnsObservation(0, 1, false), completed.observations.dns)
             assertNotNull(completed.timing.phases[ProbePhase.DNS])
             assertNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
-            assertEquals(listOf(ProbeAttempt("direct.test", "127.0.0.1")), admission.attempts)
+            assertEquals(
+                listOf(
+                    ProbeAttempt(
+                        targetKey = "DNS_UDP:127.0.0.1:${server.port}/direct.test/1",
+                        protocol = ProbeProtocol.DNS_UDP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "direct.test",
+                        infrastructureKey = "127.0.0.1",
+                    ),
+                ),
+                admission.attempts,
+            )
             assertTrue(server.awaitReceived())
             assertNull(server.failure())
         }
@@ -681,8 +717,20 @@ class DnsProbeRunnerTest {
                 assertNotNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
                 assertEquals(
                     listOf(
-                        ProbeAttempt("direct.test", "127.0.0.1"),
-                        ProbeAttempt("direct.test", "127.0.0.1"),
+                        ProbeAttempt(
+                            targetKey = "DNS_UDP:127.0.0.1:${udp.port}/direct.test/1",
+                            protocol = ProbeProtocol.DNS_UDP,
+                            role = ProbeAttemptRole.PRIMARY,
+                            endpointKey = "direct.test",
+                            infrastructureKey = "127.0.0.1",
+                        ),
+                        ProbeAttempt(
+                            targetKey = "DNS_TCP:127.0.0.1:${udp.port}/direct.test/1",
+                            protocol = ProbeProtocol.DNS_TCP,
+                            role = ProbeAttemptRole.FALLBACK,
+                            endpointKey = "direct.test",
+                            infrastructureKey = "127.0.0.1",
+                        ),
                     ),
                     admission.attempts,
                 )
@@ -928,7 +976,18 @@ class DnsProbeRunnerTest {
             assertEquals(DnsObservation(0, 1, false), completed.observations.dns)
             assertNotNull(completed.timing.phases[ProbePhase.DNS])
             assertNotNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
-            assertEquals(listOf(ProbeAttempt("direct.test", "127.0.0.1")), admission.attempts)
+            assertEquals(
+                listOf(
+                    ProbeAttempt(
+                        targetKey = "DNS_TCP:127.0.0.1:${server.port}/direct.test/1",
+                        protocol = ProbeProtocol.DNS_TCP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "direct.test",
+                        infrastructureKey = "127.0.0.1",
+                    ),
+                ),
+                admission.attempts,
+            )
             assertTrue(server.awaitReceived())
             assertNull(server.failure())
         }
@@ -1116,8 +1175,20 @@ class DnsProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
             assertEquals(
                 listOf(
-                    ProbeAttempt("resolver.test", "system-dns"),
-                    ProbeAttempt("direct.test", "resolver.test"),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:resolver.test",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "resolver.test",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DNS_UDP:resolver.test:${server.port}/direct.test/1",
+                        protocol = ProbeProtocol.DNS_UDP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "direct.test",
+                        infrastructureKey = "resolver.test",
+                    ),
                 ),
                 admission.attempts,
             )
