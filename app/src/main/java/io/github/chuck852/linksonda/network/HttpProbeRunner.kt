@@ -19,7 +19,6 @@ import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProbeTiming
-import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -243,19 +242,19 @@ internal class HttpProbeRunner internal constructor(
                         ProbeOutcome.Inconclusive(InconclusiveReason.OS_LIMITATION),
                     )
                 }
-                val blocked = error.findBlockedResponse()
+                val blocked = error.findBlockedHttpResponse()
                 if (blocked != null) {
                     val until = retryAt(blocked.retryAfter, clock)
                     admission.reportRestriction(
                         attempt,
-                        RestrictionReason.RATE_LIMITED,
+                        blocked.reason,
                         until,
                     )
                     return completed(
                         request,
                         startNanos,
                         state,
-                        ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, until),
+                        ProbeOutcome.Restricted(blocked.reason, until),
                         http = HttpObservation(blocked.status),
                     )
                 }
@@ -269,7 +268,7 @@ internal class HttpProbeRunner internal constructor(
 
             response.use { received ->
                 val status = received.code
-                val restriction = restrictionReason(status)
+                val restriction = received.httpRestrictionReason()
                 if (restriction != null) {
                     val until = retryAt(received.header("Retry-After"), clock)
                     admission.reportRestriction(attempt, restriction, until)
@@ -379,15 +378,7 @@ internal class HttpProbeRunner internal constructor(
             .proxySelector(proxySelector)
             .protocols(listOf(Protocol.HTTP_1_1))
             .eventListener(listener)
-            .addNetworkInterceptor { chain ->
-                val response = chain.proceed(chain.request())
-                if (response.code == 503) {
-                    val retryAfter = response.header("Retry-After")
-                    response.close()
-                    throw BlockedResponseException(503, retryAfter)
-                }
-                response
-            }
+            .addNetworkInterceptor { chain -> chain.proceedWithoutRestrictionFollowUp() }
         if (useCustomDns) {
             builder.dns(Dns { hostname ->
                 val host = normalizeHost(hostname) ?: throw UnknownHostException(hostname)
@@ -495,17 +486,9 @@ internal class HttpProbeRunner internal constructor(
         return -1
     }
 
-    private class BlockedResponseException(
-        val status: Int,
-        val retryAfter: String?,
-    ) : IOException("HTTP $status has an automatic follow-up")
-
     private class AdmissionDeniedException : ProtocolException("admission denied")
 
     private class UnsupportedProxyException : IOException("SOCKS proxy routes cannot be admitted")
-
-    private fun Throwable.findBlockedResponse(): BlockedResponseException? =
-        generateSequence(this) { it.cause }.filterIsInstance<BlockedResponseException>().firstOrNull()
 
     private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean =
         generateSequence(this) { it.cause }.any { it is T }
@@ -571,12 +554,6 @@ internal class HttpProbeRunner internal constructor(
         reason = decision.reason,
         nextAllowedAt = decision.nextAllowedAt,
     )
-
-    private fun restrictionReason(status: Int): RestrictionReason? = when (status) {
-        429, 503 -> RestrictionReason.RATE_LIMITED
-        403 -> RestrictionReason.ACCESS_DENIED
-        else -> null
-    }
 
     private fun literalMatches(uri: URI, family: IpFamily): Boolean {
         val address = try {

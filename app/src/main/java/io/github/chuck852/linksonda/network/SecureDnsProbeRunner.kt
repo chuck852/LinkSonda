@@ -18,7 +18,6 @@ import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProbeTiming
-import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -191,21 +190,21 @@ internal class SecureDnsProbeRunner internal constructor(
                     },
                 )
             }
-            error.findBlockedResponse()?.let { blocked ->
+            error.findBlockedHttpResponse()?.let { blocked ->
                 val until = retryAt(blocked.retryAfter, clock)
-                admission.reportRestriction(queryAttempt, RestrictionReason.RATE_LIMITED, until)
+                admission.reportRestriction(queryAttempt, blocked.reason, until)
                 return completed(
                     request,
                     startNanos,
                     state,
-                    ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, until),
+                    ProbeOutcome.Restricted(blocked.reason, until),
                 )
             }
             return completed(request, startNanos, state, classifyTransport(error))
         }
 
         response.use { received ->
-            val restriction = restrictionReason(received.code)
+            val restriction = received.httpRestrictionReason()
             if (restriction != null) {
                 val until = retryAt(received.header("Retry-After"), clock)
                 admission.reportRestriction(queryAttempt, restriction, until)
@@ -398,15 +397,7 @@ internal class SecureDnsProbeRunner internal constructor(
             .retryOnConnectionFailure(false)
             .fastFallback(false)
             .proxy(Proxy.NO_PROXY)
-            .addNetworkInterceptor { chain ->
-                val response = chain.proceed(chain.request())
-                if (response.code == 503) {
-                    val retryAfter = response.header("Retry-After")
-                    response.close()
-                    throw BlockedResponseException(503, retryAfter)
-                }
-                response
-            }
+            .addNetworkInterceptor { chain -> chain.proceedWithoutRestrictionFollowUp() }
             .eventListener(object : EventListener() {
                 override fun connectStart(
                     call: Call,
@@ -752,15 +743,6 @@ internal class SecureDnsProbeRunner internal constructor(
     private fun Throwable.findBootstrapDns(): BootstrapDnsException? =
         generateSequence(this) { it.cause }.filterIsInstance<BootstrapDnsException>().firstOrNull()
 
-    private fun Throwable.findBlockedResponse(): BlockedResponseException? =
-        generateSequence(this) { it.cause }.filterIsInstance<BlockedResponseException>().firstOrNull()
-
-    private fun restrictionReason(status: Int): RestrictionReason? = when (status) {
-        429, 503 -> RestrictionReason.RATE_LIMITED
-        403 -> RestrictionReason.ACCESS_DENIED
-        else -> null
-    }
-
     private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean =
         generateSequence(this) { it.cause }.any { it is T }
 
@@ -774,11 +756,6 @@ internal class SecureDnsProbeRunner internal constructor(
 
     private class AdmissionDeniedException(val decision: AdmissionDecision.Denied) :
         RuntimeException("admission denied")
-
-    private class BlockedResponseException(
-        val status: Int,
-        val retryAfter: String?,
-    ) : IOException("HTTP $status has an automatic follow-up")
 
     private class BootstrapDnsException(cause: Throwable) :
         IOException("bootstrap DNS failed", cause)
