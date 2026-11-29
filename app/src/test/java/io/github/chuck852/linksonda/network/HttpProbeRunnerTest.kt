@@ -71,7 +71,7 @@ class HttpProbeRunnerTest {
             assertEquals(
                 listOf(
                     ProbeAttempt(
-                        targetKey = "HTTP:GET ${server.url("/check")}",
+                        targetKey = "HTTP:GET:${server.url("/check")}",
                         protocol = ProbeProtocol.HTTP,
                         role = ProbeAttemptRole.PRIMARY,
                         endpointKey = "127.0.0.1",
@@ -138,9 +138,9 @@ class HttpProbeRunnerTest {
             assertEquals(listOf("/start", "/final"), server.calls().map { it.path })
             assertEquals(2, admission.attempts.size)
             assertEquals(ProbeAttemptRole.PRIMARY, admission.attempts[0].role)
-            assertEquals("HTTP:GET ${server.url("/start")}", admission.attempts[0].targetKey)
+            assertEquals("HTTP:GET:${server.url("/start")}", admission.attempts[0].targetKey)
             assertEquals(ProbeAttemptRole.REDIRECT, admission.attempts[1].role)
-            assertEquals("HTTP:GET ${server.url("/final")}", admission.attempts[1].targetKey)
+            assertEquals("HTTP:GET:${server.url("/final")}", admission.attempts[1].targetKey)
         }
     }
 
@@ -389,7 +389,7 @@ class HttpProbeRunnerTest {
             assertEquals(
                 listOf(
                     ProbeAttempt(
-                        targetKey = "HTTP:GET http://multi.test:${server.port}/",
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
                         protocol = ProbeProtocol.HTTP,
                         role = ProbeAttemptRole.PRIMARY,
                         endpointKey = "multi.test",
@@ -403,14 +403,14 @@ class HttpProbeRunnerTest {
                         infrastructureKey = "system-dns",
                     ),
                     ProbeAttempt(
-                        targetKey = "HTTP:GET http://multi.test:${server.port}/",
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
                         protocol = ProbeProtocol.HTTP,
                         role = ProbeAttemptRole.TRANSPORT,
                         endpointKey = "multi.test",
                         infrastructureKey = "multi.test",
                     ),
                     ProbeAttempt(
-                        targetKey = "HTTP:GET http://multi.test:${server.port}/",
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
                         protocol = ProbeProtocol.HTTP,
                         role = ProbeAttemptRole.TRANSPORT,
                         endpointKey = "multi.test",

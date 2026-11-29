@@ -67,7 +67,7 @@ class IcmpProbeRunnerTest {
         assertEquals(
             listOf(
                 ProbeAttempt(
-                    targetKey = "ICMP:127.0.0.1",
+                    targetKey = "ICMP:127.0.0.1:1",
                     protocol = ProbeProtocol.ICMP,
                     role = ProbeAttemptRole.PRIMARY,
                     endpointKey = "127.0.0.1",
@@ -289,7 +289,7 @@ class IcmpProbeRunnerTest {
         assertEquals(
             listOf(
                 ProbeAttempt(
-                    targetKey = "ICMP:example.com",
+                    targetKey = "ICMP:example.com:1",
                     protocol = ProbeProtocol.ICMP,
                     role = ProbeAttemptRole.PRIMARY,
                     endpointKey = "example.com",

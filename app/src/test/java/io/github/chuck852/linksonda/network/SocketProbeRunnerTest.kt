@@ -151,7 +151,7 @@ class SocketProbeRunnerTest {
                 assertEquals(tcpSocketAttempt.endpointKey, tlsSocketAttempt.endpointKey)
                 assertEquals(tcpSocketAttempt.infrastructureKey, tlsSocketAttempt.infrastructureKey)
                 assertEquals("TCP:identity.test:${tcpServer.port}", tcpSocketAttempt.targetKey)
-                assertEquals("TLS:identity.test:${tlsServer.port}", tlsSocketAttempt.targetKey)
+                assertEquals("TLS:identity.test:${tlsServer.port}:localhost", tlsSocketAttempt.targetKey)
                 assertEquals(ProbeProtocol.TCP, tcpSocketAttempt.protocol)
                 assertEquals(ProbeProtocol.TLS, tlsSocketAttempt.protocol)
                 assertEquals(ProbeAttemptRole.PRIMARY, tcpSocketAttempt.role)

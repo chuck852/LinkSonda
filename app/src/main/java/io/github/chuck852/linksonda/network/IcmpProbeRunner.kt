@@ -96,7 +96,7 @@ internal class IcmpProbeRunner internal constructor(
         for (index in 0 until probe.packetCount) {
             val decision = admission.authorize(
                 ProbeAttempt(
-                    targetKey = ProbeTargetKey.icmp(host),
+                    targetKey = ProbeTargetKey.icmp(host, probe.packetCount),
                     protocol = ProbeProtocol.ICMP,
                     role = ProbeAttemptRole.PRIMARY,
                     endpointKey = host,

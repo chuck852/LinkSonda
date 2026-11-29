@@ -191,9 +191,14 @@ internal class SocketProbeRunner internal constructor(
         var lastFailure: ProbeOutcome? = null
         for (address in candidates) {
             val protocol = probe.protocol()
+            val targetKey = if (tls == null) {
+                ProbeTargetKey.tcp(SocketEndpoint(host, endpoint.port))
+            } else {
+                ProbeTargetKey.tls(SocketEndpoint(host, endpoint.port), tls.serverName)
+            }
             val decision = admission.authorize(
                 ProbeAttempt(
-                    targetKey = ProbeTargetKey.socket(protocol, SocketEndpoint(host, endpoint.port)),
+                    targetKey = targetKey,
                     protocol = protocol,
                     role = ProbeAttemptRole.PRIMARY,
                     endpointKey = host,
