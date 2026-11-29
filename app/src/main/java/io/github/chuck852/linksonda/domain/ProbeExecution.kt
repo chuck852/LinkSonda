@@ -97,7 +97,8 @@ private fun normalizeIpv6(value: String): String? {
         if (part.isEmpty()) return emptyList()
         return part.split(':').map { group ->
             if (group.isEmpty() || group.length > 4) return null
-            group.toIntOrNull(16) ?: return null
+            if (!group.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+            group.toInt(16)
         }
     }
     val headGroups = groups(head) ?: return null

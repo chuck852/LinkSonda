@@ -65,12 +65,19 @@ class ProbeExecutionContractTest {
 
         assertEquals("2001:db8::1", identity.endpointKey)
 
-        listOf("Example.com", "example.com:443", "2001:0db8::1", "foo..bar", "-host")
-            .forEach { invalid ->
-                assertThrows(IllegalArgumentException::class.java) {
-                    identity.copy(endpointKey = invalid)
-                }
+        listOf(
+            "Example.com",
+            "example.com:443",
+            "2001:0db8::1",
+            "foo..bar",
+            "-host",
+            "-1:2:3:4:5:6:7:8",
+            "::-1",
+        ).forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                identity.copy(endpointKey = invalid)
             }
+        }
     }
 
     @Test
@@ -82,8 +89,19 @@ class ProbeExecutionContractTest {
         assertEquals("192.168.1.1", normalizeHost("192.168.1.1"))
         assertNull(normalizeHost("192.168.001.1"))
         assertNull(normalizeHost("256.1.1.1"))
-        listOf("foo..bar", "-host", "host-", "a".repeat(64) + ".example", "http://example.com", "user@example.com")
-            .forEach { assertNull(it, normalizeHost(it)) }
+        listOf(
+            "foo..bar",
+            "-host",
+            "host-",
+            "a".repeat(64) + ".example",
+            "http://example.com",
+            "user@example.com",
+            "-1:2:3:4:5:6:7:8",
+            "::-1",
+            "::-fff",
+            "::+1",
+            "１:２:３:４:５:６:７:８",
+        ).forEach { assertNull(it, normalizeHost(it)) }
     }
 
     @Test
