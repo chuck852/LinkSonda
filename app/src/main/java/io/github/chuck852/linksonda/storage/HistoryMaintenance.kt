@@ -20,8 +20,10 @@ class HistoryMaintenance(
         require(retentionDays > 0)
         val cutoff = clock.instant().minus(retentionDays.toLong(), ChronoUnit.DAYS).toEpochMilli()
         return database.withTransaction {
+            val results = database.probeResultDao().deleteOlderThan(cutoff)
+            database.probeStatusDao().deleteEmpty()
             PruneSummary(
-                results = database.probeResultDao().deleteOlderThan(cutoff),
+                results = results,
                 incidents = database.incidentDao().deleteRecoveredOlderThan(cutoff),
                 networks = database.networkSnapshotDao().deleteUnreferencedBefore(cutoff),
             )
@@ -30,6 +32,7 @@ class HistoryMaintenance(
 
     /** Clears finished history while preserving open incidents and the evidence attached to them. */
     suspend fun clearHistory(): PruneSummary = database.withTransaction {
+        database.probeStatusDao().deleteAll()
         PruneSummary(
             results = database.probeResultDao().deleteAll(),
             incidents = database.incidentDao().deleteRecovered(),

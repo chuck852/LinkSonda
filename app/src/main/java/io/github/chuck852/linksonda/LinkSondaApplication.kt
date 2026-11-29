@@ -7,6 +7,7 @@ import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
 import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
+import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
 import io.github.chuck852.linksonda.network.AdmissionController
 import io.github.chuck852.linksonda.network.AndroidNetworkSnapshotProvider
@@ -36,7 +37,17 @@ import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -50,11 +61,14 @@ class LinkSondaApplication : Application() {
 
     val database: LinkSondaDatabase by lazy {
         Room.databaseBuilder(this, LinkSondaDatabase::class.java, DATABASE_NAME)
-            .addMigrations(LinkSondaDatabase.MIGRATION_1_2)
+            .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3)
             .build()
     }
 
     val profileRepository by lazy { RoomProfileRepository(database) }
+    internal val profiles by lazy {
+        profileRepository.observeStoredProfiles().stateIn(applicationScope, SharingStarted.Eagerly, emptyList())
+    }
     val resultRepository by lazy { RoomResultRepository(database) }
     val historyMaintenance by lazy { HistoryMaintenance(database) }
     val probeHistoryRepository: ProbeHistoryRepository by lazy {
@@ -62,6 +76,19 @@ class LinkSondaApplication : Application() {
     }
 
     private val networkSnapshotProvider by lazy { AndroidNetworkSnapshotProvider(this) }
+    internal val statusNetwork get() = networkSnapshotProvider.statusSession
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal val profileStatus by lazy {
+        combine(
+            settingsStore.settings.map { it.selectedProfileId }.distinctUntilChanged(),
+            statusNetwork,
+        ) { profileId, session -> profileId to session }
+            .flatMapLatest { (profileId, session) ->
+                if (profileId == null || session == null) flowOf(null)
+                else resultRepository.observeStatus(ProfileId(profileId), session.id, session.networkId)
+            }.stateIn(applicationScope, SharingStarted.Eagerly, null)
+    }
 
     private val admissionController by lazy {
         AdmissionController(
@@ -93,6 +120,12 @@ class LinkSondaApplication : Application() {
             network = networkSnapshotProvider,
             scope = applicationScope,
             probeEnabled = profileRepository::probeEnabled,
+            executeStored = stored@{ profileId, config, mode ->
+                val run = resultRepository.statusRun(profileId, config.key) ?: return@stored
+                val outcome = probeExecutionGateway.execute(config, mode)
+                currentCoroutineContext().ensureActive()
+                resultRepository.saveRun(outcome, run) { statusNetwork.value?.id }
+            },
         )
     }
 
