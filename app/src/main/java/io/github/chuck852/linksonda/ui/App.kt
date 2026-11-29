@@ -102,6 +102,7 @@ import io.github.chuck852.linksonda.ui.screens.SettingsScreen
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterUiState
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatus
+import io.github.chuck852.linksonda.ui.theme.confirm
 import java.time.Instant
 import kotlinx.coroutines.delay
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
@@ -158,8 +159,18 @@ fun LinkSondaApp(
             ) ?: OverviewUiState.Empty
         }
     }
+    var confirmedAggregateStatus by remember {
+        mutableStateOf(ConfirmedAggregateStatus(currentOverview.aggregateStatus))
+    }
+    val executionRunning = executionState?.running?.isNotEmpty() == true
+    LaunchedEffect(currentOverview.aggregateStatus, executionRunning) {
+        confirmedAggregateStatus = confirmedAggregateStatus.confirm(
+            currentOverview.aggregateStatus,
+            executionRunning,
+        )
+    }
     LinkSondaTheme(
-        confirmedAggregateStatus = ConfirmedAggregateStatus(currentOverview.aggregateStatus),
+        confirmedAggregateStatus = confirmedAggregateStatus,
         themeMode = settings.themeMode,
         themeBrightness = settings.themeBrightness,
     ) {

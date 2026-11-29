@@ -66,23 +66,20 @@ fun MonitoringProfile.toOverviewUiState(
             )
         }
     }
+    val probeStates = probes.map { it.state }
     val latestCompleted = probes.mapNotNull { it.lastCompleted }.maxByOrNull { it.recordedAt }
     val lastUpdatedSecondsAgo = latestCompleted?.let {
         java.time.Duration.between(it.recordedAt, now).seconds.coerceAtLeast(0)
     }
-    val aggregateStatus = when {
-        probes.isEmpty() || probes.all { it.status == ProbeStatus.UNKNOWN } -> AggregateStatus.UNKNOWN
-        probes.any { it.status == ProbeStatus.DOWN } -> AggregateStatus.UNAVAILABLE
-        probes.all { it.status == ProbeStatus.UP } -> AggregateStatus.AVAILABLE
-        else -> AggregateStatus.PARTIAL
-    }
+    val profileStatus = aggregateStatus(probeStates)
     val freshness = when {
-        lastUpdatedSecondsAgo == null -> OverviewFreshness.MISSING
-        lastUpdatedSecondsAgo <= schedule.interval.inWholeSeconds * 2 -> OverviewFreshness.FRESH
+        probeStates.isEmpty() || probeStates.none { it.lastCompleted != null } ->
+            OverviewFreshness.MISSING
+        probeStates.all { it.freshness == ProbeFreshness.FRESH } -> OverviewFreshness.FRESH
         else -> OverviewFreshness.STALE
     }
     return OverviewUiState(
-        aggregateStatus = aggregateStatus,
+        aggregateStatus = profileStatus,
         freshness = freshness,
         lastUpdatedSecondsAgo = lastUpdatedSecondsAgo,
         monitoring = OverviewMonitoring.NOT_CONFIGURED,
@@ -131,19 +128,30 @@ private fun groupSummary(
     states: List<ProbeState>,
 ): GroupUiSummary {
     val available = states.count { it.status == ProbeStatus.UP }
-    val status = when {
-        states.all { it.status == ProbeStatus.UNKNOWN } -> AggregateStatus.UNKNOWN
-        states.any { it.status == ProbeStatus.DOWN } -> AggregateStatus.UNAVAILABLE
-        available == states.size -> AggregateStatus.AVAILABLE
-        else -> AggregateStatus.PARTIAL
-    }
     return GroupUiSummary(
         id = id,
         name = name,
-        status = status,
+        status = aggregateStatus(states),
         availableProbes = available,
         totalProbes = states.size,
     )
+}
+
+/**
+ * A single failure is partial, not a global outage. Only a fully observed, fresh set of DOWN
+ * results is UNAVAILABLE; stale, missing, pending or mixed results are PARTIAL.
+ */
+private fun aggregateStatus(states: List<ProbeState>): AggregateStatus {
+    if (states.isEmpty() || states.all { it.status == ProbeStatus.UNKNOWN }) {
+        return AggregateStatus.UNKNOWN
+    }
+    val allDownFresh = states.all { it.status == ProbeStatus.DOWN && it.freshness == ProbeFreshness.FRESH }
+    val allUpFresh = states.all { it.status == ProbeStatus.UP && it.freshness == ProbeFreshness.FRESH }
+    return when {
+        allUpFresh -> AggregateStatus.AVAILABLE
+        allDownFresh -> AggregateStatus.UNAVAILABLE
+        else -> AggregateStatus.PARTIAL
+    }
 }
 
 private fun ProbeConfig.historyState(

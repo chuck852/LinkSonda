@@ -29,3 +29,9 @@ value class ConfirmedAggregateStatus(val value: AggregateStatus) {
         val Unknown = ConfirmedAggregateStatus(AggregateStatus.UNKNOWN)
     }
 }
+
+/** Keep the last confirmed status while a manual run is in flight. */
+fun ConfirmedAggregateStatus.confirm(
+    candidate: AggregateStatus,
+    running: Boolean,
+): ConfirmedAggregateStatus = if (running) this else ConfirmedAggregateStatus(candidate)

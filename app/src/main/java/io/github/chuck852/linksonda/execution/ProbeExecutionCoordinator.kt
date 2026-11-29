@@ -1,7 +1,6 @@
 package io.github.chuck852.linksonda.execution
 
 import io.github.chuck852.linksonda.domain.MonitoringProfile
-import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
@@ -74,9 +73,8 @@ class ProbeExecutionCoordinator(
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         scope.launch {
             try {
-                val capture = captureOrRecord(keys) as? CaptureResult.Captured ?: return@launch
                 profile.preset.probes.mapNotNull { config ->
-                    start(config, mode, semaphore, capture.snapshot, joinExisting = true)
+                    start(config, mode, semaphore, joinExisting = true)
                 }.joinAll()
             } finally {
                 clearBusy(keys)
@@ -91,8 +89,7 @@ class ProbeExecutionCoordinator(
                 rejectBusy(setOf(config.key))
                 return@launch
             }
-            val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
-            start(config, mode, semaphore = null, captured = capture.snapshot, joinExisting = false)?.join()
+            start(config, mode, semaphore = null, joinExisting = false)?.join()
         }
     }
 
@@ -114,28 +111,8 @@ class ProbeExecutionCoordinator(
         synchronized(jobsLock) { jobs[key] }?.cancel()
     }
 
-    private sealed interface CaptureResult {
-        data class Captured(val snapshot: NetworkSnapshot?) : CaptureResult
-        data object Failed : CaptureResult
-    }
-
-    private suspend fun captureOrRecord(keys: Collection<ProbeKey>): CaptureResult =
-        try {
-            CaptureResult.Captured(network.capture())
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Throwable) {
-            val message = error.displayMessage()
-            progress.update { current ->
-                current.copy(errors = current.errors + keys.associateWith { message })
-            }
-            CaptureResult.Failed
-        }
-
-    suspend fun test(config: ProbeConfig): ProbeExecutionOutcome {
-        val captured = network.capture()
-        return bind(gateway.execute(config, ProbeMode.MANUAL), captured)
-    }
+    suspend fun test(config: ProbeConfig): ProbeExecutionOutcome =
+        gateway.execute(config, ProbeMode.MANUAL)
 
     fun observeState(keys: Set<ProbeKey>): Flow<Map<ProbeKey, ProbeHistoryState>> =
         network.current.flatMapLatest { snapshot ->
@@ -151,16 +128,15 @@ class ProbeExecutionCoordinator(
         config: ProbeConfig,
         mode: ProbeMode,
         semaphore: Semaphore?,
-        captured: NetworkSnapshot?,
         joinExisting: Boolean,
     ): Job? {
         val key = config.key
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (semaphore == null) {
-                    execute(config, mode, captured)
+                    execute(config, mode)
                 } else {
-                    semaphore.withPermit { execute(config, mode, captured) }
+                    semaphore.withPermit { execute(config, mode) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -207,23 +183,11 @@ class ProbeExecutionCoordinator(
         if (removed) clearBusy(setOf(key))
     }
 
-    private suspend fun execute(config: ProbeConfig, mode: ProbeMode, captured: NetworkSnapshot?) {
-        val outcome = bind(gateway.execute(config, mode), captured)
+    private suspend fun execute(config: ProbeConfig, mode: ProbeMode) {
+        val outcome = gateway.execute(config, mode)
         currentCoroutineContext().ensureActive()
         results.saveResult(outcome.result, outcome.network)
     }
-
-    /**
-     * The gateway has no snapshot parameter, so bind an outcome to the snapshot captured before
-     * execution when both describe the same network. Networkless skips and outcomes for another
-     * network keep their own snapshot.
-     */
-    private fun bind(outcome: ProbeExecutionOutcome, captured: NetworkSnapshot?): ProbeExecutionOutcome =
-        if (captured != null && outcome.result.context.networkId == captured.id) {
-            ProbeExecutionOutcome(outcome.result, captured)
-        } else {
-            outcome
-        }
 
     private fun Throwable.displayMessage(): String =
         message?.takeIf { it.isNotBlank() } ?: this::class.java.simpleName

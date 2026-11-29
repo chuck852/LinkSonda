@@ -50,20 +50,35 @@ class RoomProbeHistoryRepository(
         networkId: NetworkId?,
         includeNetworkless: Boolean,
     ): Flow<ProbeHistoryState> {
-        val current = observeRows(key, networkId, includeNetworkless = false)
+        val completed = latestCompleted(key, networkId)
+        val skipped = latestSkipped(key, networkId)
         if (networkId == null || !includeNetworkless) {
-            return current.map { rows -> historyState(key, networkId, rows, networklessSkipped = null) }
-        }
-        val networkless = observeRows(key, networkId = null, includeNetworkless = false)
-            .map { rows ->
-                rows.filterIsInstance<ProbeResult.Skipped>()
-                    .filter { it.context.networkId == null && it.reason in PRE_NETWORK_SKIP_REASONS }
-                    .maxByOrNull { it.recordedAt }
+            return combine(completed, skipped) { latestCompleted, latestSkipped ->
+                historyState(key, networkId, latestCompleted, latestSkipped, networklessSkipped = null)
             }
-        return combine(current, networkless) { rows, skipped ->
-            historyState(key, networkId, rows, skipped)
+        }
+        val networkless = latestNetworklessSkip(key)
+        return combine(completed, skipped, networkless) { latestCompleted, latestSkipped, networklessSkipped ->
+            historyState(key, networkId, latestCompleted, latestSkipped, networklessSkipped)
         }
     }
+
+    private fun latestCompleted(key: ProbeKey, networkId: NetworkId?): Flow<ProbeResult.Completed?> =
+        resultDao.observeLatestCompleted(key.id.value, key.revision.value, networkId?.value)
+            .map { it?.result as? ProbeResult.Completed }
+
+    private fun latestSkipped(key: ProbeKey, networkId: NetworkId?): Flow<ProbeResult.Skipped?> =
+        resultDao.observeLatestSkipped(key.id.value, key.revision.value, networkId?.value)
+            .map { it?.result as? ProbeResult.Skipped }
+
+    private fun latestNetworklessSkip(key: ProbeKey): Flow<ProbeResult.Skipped?> =
+        resultDao.observeLatestNetworklessSkip(key.id.value, key.revision.value)
+            .map { it?.result as? ProbeResult.Skipped }
+                .map { skipped ->
+                    skipped?.takeIf {
+                        it.context.networkId == null && it.reason in PRE_NETWORK_SKIP_REASONS
+                    }
+                }
 
     private fun observeRows(
         key: ProbeKey,
@@ -91,14 +106,14 @@ class RoomProbeHistoryRepository(
     private fun historyState(
         key: ProbeKey,
         networkId: NetworkId?,
-        currentRows: List<ProbeResult>,
+        completed: ProbeResult.Completed?,
+        skipped: ProbeResult.Skipped?,
         networklessSkipped: ProbeResult.Skipped?,
     ): ProbeHistoryState {
-        val completed = currentRows.filterIsInstance<ProbeResult.Completed>().maxByOrNull { it.recordedAt }
-        val skipped = currentRows.filterIsInstance<ProbeResult.Skipped>().maxByOrNull { it.recordedAt }
+        val context = completed?.context ?: skipped?.context ?: ProbeContext(key, networkId)
         return ProbeHistoryState(
             current = ProbeState(
-                context = ProbeContext(key, networkId),
+                context = context,
                 status = completed.toStatus(),
                 lifecycle = ProbeLifecycle.IDLE,
                 freshness = if (completed == null) ProbeFreshness.MISSING else ProbeFreshness.FRESH,

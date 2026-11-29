@@ -112,6 +112,40 @@ interface ProbeResultDao {
         limit: Int,
     ): Flow<List<ProbeResultEntity>>
 
+    @Query(
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+            "AND network_id IS :networkId AND result LIKE '%\"type\":\"completed\"%' " +
+            "ORDER BY recorded_at DESC LIMIT 1",
+    )
+    fun observeLatestCompleted(
+        probeId: String,
+        revision: Long,
+        networkId: String?,
+    ): Flow<ProbeResultEntity?>
+
+    @Query(
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+            "AND network_id IS :networkId AND result LIKE '%\"type\":\"skipped\"%' " +
+            "ORDER BY recorded_at DESC LIMIT 1",
+    )
+    fun observeLatestSkipped(
+        probeId: String,
+        revision: Long,
+        networkId: String?,
+    ): Flow<ProbeResultEntity?>
+
+    @Query(
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+            "AND network_id IS NULL AND result LIKE '%\"type\":\"skipped\"%' " +
+            "AND (result LIKE '%\"reason\":\"UNSUPPORTED\"%' " +
+            "OR result LIKE '%\"reason\":\"NO_NETWORK\"%') " +
+            "ORDER BY recorded_at DESC LIMIT 1",
+    )
+    fun observeLatestNetworklessSkip(
+        probeId: String,
+        revision: Long,
+    ): Flow<ProbeResultEntity?>
+
     @Insert
     suspend fun insert(result: ProbeResultEntity): Long
 

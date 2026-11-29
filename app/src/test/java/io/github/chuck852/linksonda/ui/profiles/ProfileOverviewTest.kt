@@ -131,7 +131,7 @@ class ProfileOverviewTest {
         assertEquals(ManualCheckState.RUNNING, state.manualCheck)
         assertEquals(OverviewMonitoring.NOT_CONFIGURED, state.monitoring)
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
-        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
     }
 
     @Test
@@ -175,6 +175,8 @@ class ProfileOverviewTest {
         assertEquals(ProbeStatus.PENDING, state.probe(tcp.id)?.status)
         assertEquals(ProbeStatus.UNKNOWN, state.probe(dns.id)?.status)
         assertEquals(SkipReason.NO_NETWORK, state.probe(dns.id)?.lastSkipped?.reason)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
     }
 
     @Test
@@ -197,7 +199,8 @@ class ProfileOverviewTest {
         val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
 
         assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
-        assertEquals(AggregateStatus.UNAVAILABLE, state.aggregateStatus)
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
     }
 
     @Test
@@ -284,6 +287,112 @@ class ProfileOverviewTest {
         val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
 
         assertEquals(ProbeFreshness.STALE, state.probe(tcp.id)?.freshness)
+    }
+
+    @Test
+    fun mixedUpAndDownIsPartial() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.first { it.id == "Web" }.status)
+        assertEquals(AggregateStatus.UNAVAILABLE, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
+    }
+
+    @Test
+    fun mixedGroupIsPartial() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val grouped = profile.copy(groups = listOf(ProbeGroup("All", setOf(tcp.id, dns.id))))
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = grouped.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.PARTIAL, state.groups.single().status)
+        assertEquals(2, state.groups.single().totalProbes)
+    }
+
+    @Test
+    fun allDownFreshIsUnavailable() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+            completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.UNAVAILABLE, state.aggregateStatus)
+        assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.DOWN, state.probe(dns.id)?.status)
+    }
+
+    @Test
+    fun allUpFreshIsAvailable() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.first { it.id == "Web" }.status)
+    }
+
+    @Test
+    fun staleResultPreventsAvailableAggregate() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now.minusSeconds(601)),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+        assertEquals(ProbeFreshness.STALE, state.probe(dns.id)?.freshness)
+    }
+
+    @Test
+    fun missingResultPreventsAvailableAggregate() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val history = historyOf(completed(tcp, ProbeOutcome.Matched, now))
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
+        assertEquals(OverviewFreshness.STALE, state.freshness)
+    }
+
+    private fun historyOf(vararg results: ProbeResult) = results.associate { result ->
+        val completed = result as? ProbeResult.Completed
+        val skipped = result as? ProbeResult.Skipped
+        result.context.probe to ProbeHistoryState(
+            current = ProbeState(
+                context = result.context,
+                status = ProbeStatus.UNKNOWN,
+                lifecycle = ProbeLifecycle.IDLE,
+                freshness = if (completed == null) ProbeFreshness.MISSING else ProbeFreshness.FRESH,
+                lastCompleted = completed,
+                lastSkipped = skipped,
+            ),
+            networklessSkipped = skipped?.takeIf {
+                it.context.networkId == null &&
+                    it.reason in setOf(SkipReason.UNSUPPORTED, SkipReason.NO_NETWORK)
+            },
+        )
     }
 
     private fun completed(

@@ -74,7 +74,7 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
-    fun runSavesEveryOutcomeWithTheCapturedSnapshotAndExplicitMode() {
+    fun runSavesGatewayOutcomesWithExplicitMode() {
         val first = config("first")
         val second = config("second")
         val gateway = FakeGateway { config, _ -> completed(config, networkA) }
@@ -89,11 +89,11 @@ class ProbeExecutionCoordinatorTest {
         assertEquals(2, results.saved.size)
         assertEquals(setOf<NetworkSnapshot?>(networkA), results.saved.map { it.second }.toSet())
         assertEquals(emptyMap<ProbeKey, String>(), coordinator.state.value.errors)
-        assertEquals(1, provider.captures)
+        assertEquals(0, provider.captures)
     }
 
     @Test
-    fun runBindsOutcomesToTheSnapshotCapturedBeforeExecution() {
+    fun gatewaySnapshotIsNotReplacedByProviderSnapshot() {
         val probe = config("probe")
         val laterSnapshot = networkA.copy(capturedAt = Instant.parse("2026-11-01T10:00:05Z"))
         val gateway = FakeGateway { config, _ -> completed(config, laterSnapshot) }
@@ -102,7 +102,8 @@ class ProbeExecutionCoordinatorTest {
         coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
 
         runBlocking { awaitIdle(coordinator) }
-        assertEquals(networkA, results.saved.single().second)
+        assertEquals(laterSnapshot, results.saved.single().second)
+        assertEquals(0, provider.captures)
     }
 
     @Test
@@ -121,7 +122,7 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
-    fun retryCapturesOneSnapshotAndSaves() {
+    fun retrySavesGatewaySnapshot() {
         val probe = config("retry")
         val gateway = FakeGateway { config, _ -> completed(config, networkA) }
         val coordinator = coordinator(gateway)
@@ -130,7 +131,7 @@ class ProbeExecutionCoordinatorTest {
 
         runBlocking { awaitIdle(coordinator) }
         assertEquals(1, gateway.calls.size)
-        assertEquals(1, provider.captures)
+        assertEquals(0, provider.captures)
         assertEquals(networkA, results.saved.single().second)
     }
 
@@ -144,7 +145,7 @@ class ProbeExecutionCoordinatorTest {
 
         assertEquals(networkA, outcome.network)
         assertEquals(listOf(ProbeMode.MANUAL), gateway.calls.map { it.second })
-        assertEquals(1, provider.captures)
+        assertEquals(0, provider.captures)
         assertTrue(results.saved.isEmpty())
         assertTrue(coordinator.state.value.running.isEmpty())
         assertTrue(coordinator.state.value.errors.isEmpty())
@@ -199,20 +200,24 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
-    fun secondRunBeforeCaptureFinishesIsRejected() {
-        val probe = config("slow-capture")
-        provider.captureGate = CompletableDeferred()
-        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+    fun queuedProbesSaveTheSnapshotReturnedForEachExecution() {
+        val first = config("queued-first")
+        val second = config("queued-second")
+        val calls = AtomicInteger()
+        val gateway = FakeGateway { config, _ ->
+            val snapshot = if (calls.incrementAndGet() == 1) networkA else networkB
+            completed(config, snapshot)
+        }
         val coordinator = coordinator(gateway)
 
-        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
-        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
-
-        assertEquals(1, provider.captures)
-        provider.captureGate?.complete(Unit)
+        coordinator.run(
+            profile(listOf(first, second), maxConcurrentProbes = 1),
+            ProbeMode.MANUAL,
+        )
         runBlocking { awaitIdle(coordinator) }
-        assertEquals(1, gateway.calls.size)
-        assertEquals(1, results.saved.size)
+
+        assertEquals(setOf<NetworkSnapshot?>(networkA, networkB), results.saved.map { it.second }.toSet())
+        assertEquals(2, results.saved.size)
     }
 
     @Test
@@ -345,31 +350,6 @@ class ProbeExecutionCoordinatorTest {
         coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
         runBlocking { awaitIdle(coordinator) }
         assertEquals(0, results.saveCalls.get())
-        assertTrue(results.saved.isEmpty())
-    }
-
-    @Test
-    fun captureFailureRecordsAnErrorForEveryProfileKeyWithoutStartingThem() {
-        val first = config("capture-failure-1")
-        val second = config("capture-failure-2")
-        provider.captureFailure = IllegalStateException("network provider boom")
-        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
-        val coordinator = coordinator(gateway)
-
-        coordinator.run(profile(listOf(first, second)), ProbeMode.MANUAL)
-
-        runBlocking {
-            withTimeout(5_000) {
-                coordinator.state.first { it.errors.isNotEmpty() }
-            }
-        }
-        assertEquals(
-            setOf(first.key, second.key),
-            coordinator.state.value.errors.keys,
-        )
-        assertEquals("network provider boom", coordinator.state.value.errors[first.key])
-        assertTrue(coordinator.state.value.running.isEmpty())
-        assertTrue(gateway.calls.isEmpty())
         assertTrue(results.saved.isEmpty())
     }
 
