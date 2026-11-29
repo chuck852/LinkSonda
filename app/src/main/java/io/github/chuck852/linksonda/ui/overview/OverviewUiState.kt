@@ -10,7 +10,7 @@ enum class OverviewMonitoring { NOT_CONFIGURED, RUNNING, PAUSED }
 
 enum class OverviewFreshness { MISSING, FRESH, STALE }
 
-enum class ManualCheckState { UNAVAILABLE, IDLE, RUNNING }
+enum class ManualCheckState { UNAVAILABLE, NO_ENABLED_CHECKS, IDLE, RUNNING }
 
 data class NetworkUiSummary(
     /** False until a real network snapshot has been measured. */
@@ -36,11 +36,13 @@ data class GroupUiSummary(
     val status: AggregateStatus,
     val availableProbes: Int,
     val totalProbes: Int,
+    val enabledProbes: Int = totalProbes,
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
         require(totalProbes >= 0)
-        require(availableProbes in 0..totalProbes)
+        require(enabledProbes in 0..totalProbes)
+        require(availableProbes in 0..enabledProbes)
     }
 }
 

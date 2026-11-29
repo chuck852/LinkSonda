@@ -26,6 +26,14 @@ A new profile starts with:
 
 Copying is **snapshot inheritance**, not a live link. Every copied probe receives a new `ProbeId` and revision 1, and group membership is remapped to those ids. Editing the copy never mutates the source or a future built-in original. The source must still be copied with a new id; the domain operation in `ProfileOperations.kt` owns this rule.
 
+## Turning off an individual check
+
+In Presets, open **Edit profile** and turn off the check in the Checks section. The setting is saved immediately for that profile. The check keeps its configuration, revision, group and history. Its details remain available, with Run again and the saved check's editor test disabled until it is turned back on.
+
+Profile runs exclude disabled checks before admission. A check still waiting for its turn is skipped if it has been turned off before its persisted state is checked. A check that has already passed that check can finish and save its observation. Cancel is still available while it runs. Disabled checks are excluded from profile and group availability and freshness summaries. Profiles with all checks disabled show an explicit empty execution state.
+
+A user profile copy starts with the source's switch settings and gets its own probe IDs. Later changes apply only to the edited profile. Built-in presets are enabled by default when copied.
+
 ## Intervals, groups and restrictions
 
 The configured interval is a user target, not a promise of execution frequency. A future monitoring engine and the shared admission controller may run checks less often because of endpoint policies, load limits, Doze, network changes or cooldowns. The editor shows both the configured interval and this distinction.

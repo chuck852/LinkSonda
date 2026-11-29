@@ -3,7 +3,7 @@
 ## [v0.3.0-alpha.1](docs/releases/v0.3.0-alpha.1.md) — planned pre-release
 
 - Connect manual checks and editor tests to the shared admission controller.
-- Save profile checks, measured results and recent history locally.
+- Save profile checks, measured results and recent history locally. Turn individual checks off and back on while keeping their history.
 - Add manual presets, Android network context and the opt-in GitHub updater.
 
 ## [v0.2.0](https://github.com/chuck852/LinkSonda/releases/tag/v0.2.0) — 2026-11-27

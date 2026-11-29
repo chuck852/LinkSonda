@@ -64,6 +64,7 @@ data class ProfileProbeEntity(
     @ColumnInfo(name = "probe_id") val probeId: String,
     val revision: Long,
     val position: Int,
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean,
 )
 
 @Entity(

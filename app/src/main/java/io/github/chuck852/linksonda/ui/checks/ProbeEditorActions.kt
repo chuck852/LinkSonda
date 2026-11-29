@@ -52,6 +52,7 @@ sealed interface ProbeEditorStatus {
         val test: ProbeTestOutcome,
     ) : ProbeEditorStatus
     data object TestFailed : ProbeEditorStatus
+    data object TestDisabled : ProbeEditorStatus
     data object SaveFailed : ProbeEditorStatus
 }
 

@@ -99,6 +99,7 @@ class ProfileOverviewTest {
         assertNull(empty.groups.firstOrNull())
         assertNull(empty.probes.firstOrNull())
         assertEquals("Empty", empty.activeProfile?.name)
+        assertEquals(ManualCheckState.NO_ENABLED_CHECKS, empty.manualCheck)
     }
 
     @Test
@@ -415,6 +416,50 @@ class ProfileOverviewTest {
         assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
         assertEquals(OverviewFreshness.FRESH, state.freshness)
         assertEquals(AggregateStatus.AVAILABLE, state.groups.first { it.id == "Web" }.status)
+    }
+
+    @Test
+    fun disabledFailureKeepsHistoryAndDoesNotAffectEnabledSummary() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val matched = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(20))
+        val failed = completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now)
+        val state = profile.copy(
+            groups = listOf(ProbeGroup("Both", setOf(tcp.id, dns.id))),
+            disabledProbeIds = setOf(dns.id),
+        ).toOverviewUiState(
+            "Other checks", historyOf(matched, failed), now = now, network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
+        assertEquals(20L, state.lastUpdatedSecondsAgo)
+        assertEquals(1, state.groups.single().availableProbes)
+        assertEquals(1, state.groups.single().enabledProbes)
+        assertEquals(2, state.groups.single().totalProbes)
+        val disabled = requireNotNull(state.probe(dns.id))
+        assertFalse(disabled.isEnabled)
+        assertEquals(failed, disabled.lastCompleted)
+    }
+
+    @Test
+    fun allDisabledKeepsGroupsAndInFlightLifecycleWithoutNewRun() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val disabled = profile.copy(disabledProbeIds = setOf(tcp.id, dns.id))
+        val history = historyOf(completed(tcp, ProbeOutcome.Matched, now))
+        val idle = disabled.toOverviewUiState("Other checks", history, now = now, network = testNetwork(now))
+        val inFlight = disabled.toOverviewUiState(
+            "Other checks", history, running = setOf(tcp.key), now = now, network = testNetwork(now),
+        )
+
+        assertEquals(AggregateStatus.UNKNOWN, idle.aggregateStatus)
+        assertEquals(OverviewFreshness.MISSING, idle.freshness)
+        assertNull(idle.lastUpdatedSecondsAgo)
+        assertEquals(ManualCheckState.NO_ENABLED_CHECKS, idle.manualCheck)
+        assertEquals(2, idle.groups.size)
+        assertTrue(idle.groups.all { it.enabledProbes == 0 })
+        assertEquals(2, idle.probes.count { !it.isEnabled })
+        assertEquals(ManualCheckState.RUNNING, inFlight.manualCheck)
+        assertEquals(ProbeLifecycle.RUNNING, inFlight.probe(tcp.id)?.state?.lifecycle)
     }
 
     @Test

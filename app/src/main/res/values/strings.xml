@@ -65,6 +65,12 @@
     <string name="overview_manual_title">Manual check</string>
     <string name="overview_manual_body">Run the checks in the active profile now.</string>
     <string name="overview_manual_unavailable">Create or select a profile to run its checks.</string>
+    <string name="overview_manual_no_enabled_checks">Add or enable a check in the active profile to run it.</string>
+    <string name="overview_group_no_enabled_checks">No enabled checks</string>
+    <plurals name="overview_group_enabled_probes">
+        <item quantity="one">%1$d enabled check</item>
+        <item quantity="other">%1$d enabled checks</item>
+    </plurals>
     <string name="overview_manual_running">A manual check is already running.</string>
     <string name="overview_manual_demo">Demo only: no network request will be sent.</string>
     <string name="execution_busy">Another manual run is in progress</string>
@@ -124,6 +130,8 @@
     <string name="probe_details_phases">Measured phases</string>
     <string name="probe_details_observations">Observations</string>
     <string name="probe_details_actions">Actions</string>
+    <string name="probe_disabled">Disabled</string>
+    <string name="probe_enable_to_run">Enable this check in its profile to run it.</string>
     <string name="probe_details_history_title">History</string>
     <string name="probe_details_history">No recorded runs for this check.</string>
 
@@ -524,6 +532,8 @@
     <string name="profile_delete_check_body">Delete "%1$s"? The group disappears if this was its last check.</string>
     <string name="profile_check_deleted">Check deleted.</string>
     <string name="profile_check_delete_failed">The check could not be deleted.</string>
+    <string name="profile_check_update_failed">The check setting could not be saved.</string>
+    <string name="profile_check_enabled_switch">Include %1$s in profile runs</string>
     <string name="profile_error_required">Required.</string>
     <string name="profile_error_interval">Use 60 or 300 seconds. 10 seconds is not available yet.</string>
     <string name="profile_error_concurrency">Enter a number from 1 to 4.</string>

@@ -83,6 +83,22 @@ class ProfileOperationsTest {
     }
 
     @Test
+    fun copyingRemapsDisabledIdsAndEditingRetainsThem() {
+        val disabledSource = source.copy(disabledProbeIds = setOf(tcp.id))
+        val copy = copyMonitoringProfile(disabledSource, ProfileId("copy"), "Copy")
+        val copiedTcp = copy.preset.probes.first()
+        val edited = copy.addOrReplaceProbe(
+            copiedTcp.update(request = ProbeRequest.TcpConnect(SocketEndpoint("example.net", 443))),
+            "Other",
+        )
+
+        assertEquals(setOf(tcp.id), disabledSource.disabledProbeIds)
+        assertEquals(setOf(copiedTcp.id), edited.disabledProbeIds)
+        assertEquals(ProbeRevision(2), edited.preset.probes.first().revision)
+        assertTrue(edited.removeProbe(copiedTcp.id).disabledProbeIds.isEmpty())
+    }
+
+    @Test
     fun removeProbeDropsEmptyGroup() {
         val withoutTcp = source.removeProbe(tcp.id)
 

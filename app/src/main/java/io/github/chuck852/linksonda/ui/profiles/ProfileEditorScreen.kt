@@ -38,12 +38,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 import io.github.chuck852.linksonda.ui.checks.toProtocol
 import io.github.chuck852.linksonda.ui.checks.label
@@ -63,6 +66,8 @@ fun ProfileEditorScreen(
     onDeleteCheck: (ProbeConfig) -> Unit,
     onAddCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    pendingProbeId: ProbeId? = null,
+    onSetProbeEnabled: ((ProbeId, Boolean) -> Unit)? = null,
 ) {
     var state by rememberSaveable(profile.id.value, stateSaver = ProfileEditorStateSaver) {
         mutableStateOf(ProfileEditorState.from(profile))
@@ -90,12 +95,16 @@ fun ProfileEditorScreen(
         item {
             GroupsCard(
                 profile = profile,
+                isBusy = isBusy,
                 onRenameGroup = { groupToRename = it },
             )
         }
         item {
             ChecksCard(
                 profile = profile,
+                isBusy = isBusy,
+                pendingProbeId = pendingProbeId,
+                onSetProbeEnabled = onSetProbeEnabled,
                 onEdit = onEditCheck,
                 onDelete = { checkToDelete = it.id.value },
                 onAddCheck = onAddCheck,
@@ -149,6 +158,7 @@ fun ProfileEditorScreen(
                         checkToDelete = null
                         onDeleteCheck(pendingCheck)
                     },
+                    enabled = !isBusy,
                 ) {
                     Text(stringResource(R.string.action_delete))
                 }
@@ -302,6 +312,7 @@ private fun EffectiveCard(profile: MonitoringProfile, state: ProfileEditorState)
 @Composable
 private fun GroupsCard(
     profile: MonitoringProfile,
+    isBusy: Boolean,
     onRenameGroup: (String) -> Unit,
 ) {
     EditorCard {
@@ -330,7 +341,7 @@ private fun GroupsCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { onRenameGroup(group.name) }) {
+                    IconButton(onClick = { onRenameGroup(group.name) }, enabled = !isBusy) {
                         Icon(
                             Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.profile_rename_group),
@@ -345,6 +356,9 @@ private fun GroupsCard(
 @Composable
 private fun ChecksCard(
     profile: MonitoringProfile,
+    isBusy: Boolean,
+    pendingProbeId: ProbeId?,
+    onSetProbeEnabled: ((ProbeId, Boolean) -> Unit)?,
     onEdit: (ProbeConfig) -> Unit,
     onDelete: (ProbeConfig) -> Unit,
     onAddCheck: () -> Unit,
@@ -381,14 +395,30 @@ private fun ChecksCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (probe.id == pendingProbeId) {
+                            Text(
+                                text = stringResource(R.string.profile_saving),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    IconButton(onClick = { onEdit(probe) }) {
+                    if (onSetProbeEnabled != null) {
+                        val switchLabel = stringResource(R.string.profile_check_enabled_switch, probe.name)
+                        Switch(
+                            checked = probe.id !in profile.disabledProbeIds,
+                            onCheckedChange = { enabled -> onSetProbeEnabled(probe.id, enabled) },
+                            enabled = !isBusy,
+                            modifier = Modifier.semantics { contentDescription = switchLabel },
+                        )
+                    }
+                    IconButton(onClick = { onEdit(probe) }, enabled = !isBusy) {
                         Icon(
                             Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.action_edit),
                         )
                     }
-                    IconButton(onClick = { onDelete(probe) }) {
+                    IconButton(onClick = { onDelete(probe) }, enabled = !isBusy) {
                         Icon(
                             Icons.Rounded.Delete,
                             contentDescription = stringResource(R.string.action_delete),
@@ -400,6 +430,7 @@ private fun ChecksCard(
         OutlinedButton(
             onClick = onAddCheck,
             modifier = Modifier.fillMaxWidth(),
+            enabled = !isBusy,
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(

@@ -8,6 +8,7 @@ import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
 import kotlinx.coroutines.flow.Flow
 
@@ -19,13 +20,13 @@ class ProbeExecutionViewModel(
     fun run(profile: MonitoringProfile, mode: ProbeMode) =
         coordinator.run(profile, mode)
 
-    fun retry(config: ProbeConfig, mode: ProbeMode) =
-        coordinator.retry(config, mode)
+    fun retry(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) =
+        coordinator.retry(profileId, config, mode)
 
     fun cancel(key: ProbeKey) = coordinator.cancel(key)
 
-    suspend fun test(config: ProbeConfig): ProbeExecutionOutcome =
-        coordinator.test(config)
+    suspend fun test(profileId: ProfileId?, config: ProbeConfig): ProbeExecutionOutcome? =
+        coordinator.test(profileId, config)
 
     fun observeState(keys: Set<ProbeKey>): Flow<Map<ProbeKey, ProbeHistoryState>> =
         coordinator.observeState(keys)

@@ -1,8 +1,10 @@
 package io.github.chuck852.linksonda.storage
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeRequest
@@ -12,15 +14,23 @@ import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.SocketEndpoint
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -191,5 +201,148 @@ class RoomStorageTest {
             second.close()
             context.deleteDatabase(file.name)
         }
+    }
+
+    @Test
+    fun togglingNotifiesObserversAndPreservesMembershipAcrossStaleProfileSaves() = runBlocking {
+        val repository = RoomProfileRepository(database, clock = fixedClock)
+        val profile = StorageFixtures.profile()
+        val tcp = StorageFixtures.tcp
+        val otherProfile = profile.copy(id = ProfileId("independent"), name = "Independent")
+        repository.saveProfile(profile)
+        repository.saveProfile(otherProfile)
+
+        val disabledProfile = withTimeout(5_000) {
+            val firstEmission = CompletableDeferred<Unit>()
+            val changed = async {
+                repository.observeProfiles().first { profiles ->
+                    firstEmission.complete(Unit)
+                    profiles.any { it.id == profile.id && tcp.id in it.disabledProbeIds }
+                }
+            }
+            firstEmission.await()
+            assertTrue(repository.setProbeEnabled(profile.id, tcp.id, enabled = false))
+            changed.await().first { it.id == profile.id }
+        }
+        assertEquals(profile.copy(disabledProbeIds = setOf(tcp.id)), disabledProfile)
+        assertEquals(true, repository.probeEnabled(otherProfile.id, tcp.id))
+
+        repository.saveProfile(profile.copy(name = "Edited from an older UI snapshot"))
+        assertEquals(false, repository.probeEnabled(profile.id, tcp.id))
+        assertTrue(repository.setProbeEnabled(profile.id, tcp.id, enabled = true))
+        assertEquals(true, repository.probeEnabled(profile.id, tcp.id))
+        assertNull(repository.probeEnabled(profile.id, ProbeId("missing")))
+        assertFalse(repository.setProbeEnabled(profile.id, ProbeId("missing"), enabled = false))
+    }
+
+    @Test
+    fun migrationKeepsVersionOneProfilesAndHistoryAndPersistsTheToggle() = runBlocking {
+        val databaseName = "profile-switch-migration.db"
+        context.deleteDatabase(databaseName)
+        val profile = StorageFixtures.profile()
+        val tcp = StorageFixtures.tcp
+        val result = StorageFixtures.completed()
+        try {
+            context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { legacy ->
+                createVersionOneSchema(legacy)
+                seedVersionOneProfile(legacy, profile, result)
+            }
+
+            fun openMigrated() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, databaseName)
+                .addMigrations(LinkSondaDatabase.MIGRATION_1_2)
+                .build()
+
+            val migrated = openMigrated()
+            try {
+                val profiles = RoomProfileRepository(migrated)
+                assertEquals(listOf(profile), profiles.observeProfiles().first())
+                assertEquals(true, profiles.probeEnabled(profile.id, tcp.id))
+                assertEquals(listOf(result), RoomResultRepository(migrated).observeResults(result.context).first())
+                assertTrue(profiles.setProbeEnabled(profile.id, tcp.id, enabled = false))
+            } finally {
+                migrated.close()
+            }
+
+            val reopened = openMigrated()
+            try {
+                val profiles = RoomProfileRepository(reopened)
+                assertEquals(listOf(profile.copy(disabledProbeIds = setOf(tcp.id))), profiles.observeProfiles().first())
+                assertEquals(listOf(result), RoomResultRepository(reopened).observeResults(result.context).first())
+                assertTrue(profiles.setProbeEnabled(profile.id, tcp.id, enabled = true))
+                assertEquals(listOf(profile), profiles.observeProfiles().first())
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    private fun createVersionOneSchema(db: SQLiteDatabase) {
+        val schemaPath = "schemas/${LinkSondaDatabase::class.java.name}/1.json"
+        val schemaFile = sequenceOf(File(schemaPath), File("app", schemaPath)).first(File::isFile)
+        val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
+        val entities = schema.getJSONArray("entities")
+        for (index in 0 until entities.length()) {
+            val entity = entities.getJSONObject(index)
+            val table = entity.getString("tableName")
+            db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (indexPosition in 0 until indices.length()) {
+                val createIndex = indices.getJSONObject(indexPosition).getString("createSql")
+                db.execSQL(createIndex.replace("\${TABLE_NAME}", table))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (index in 0 until setup.length()) db.execSQL(setup.getString(index))
+        db.version = 1
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    private fun seedVersionOneProfile(
+        db: SQLiteDatabase,
+        profile: MonitoringProfile,
+        result: ProbeResult.Completed,
+    ) {
+        val converters = StorageConverters()
+        db.execSQL(
+            "INSERT INTO profiles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf<Any?>(
+                profile.id.value, profile.name, profile.preset.id, profile.preset.name,
+                profile.schedule.interval.inWholeMilliseconds, profile.schedule.maxConcurrentProbes,
+                profile.thresholds.consecutiveFailures, profile.thresholds.consecutiveSuccesses,
+                if (profile.notifications.enabled) 1 else 0,
+                profile.notifications.repeatInterval?.inWholeMilliseconds, fixedClock.millis(),
+            ),
+        )
+        profile.preset.probes.forEachIndexed { position, probe ->
+            db.execSQL(
+                "INSERT INTO probe_configs VALUES (?, ?, ?, ?, ?)",
+                arrayOf<Any?>(
+                    probe.id.value, probe.revision.value, probe.name, converters.requestToString(probe.request),
+                    probe.timeout.inWholeMilliseconds,
+                ),
+            )
+            db.execSQL(
+                "INSERT INTO profile_probes VALUES (?, ?, ?, ?)",
+                arrayOf<Any?>(profile.id.value, probe.id.value, probe.revision.value, position),
+            )
+        }
+        profile.groups.forEachIndexed { position, group ->
+            db.execSQL("INSERT INTO probe_groups VALUES (?, ?, ?)", arrayOf<Any?>(profile.id.value, group.name, position))
+            group.probeIds.forEach { probeId ->
+                db.execSQL(
+                    "INSERT INTO probe_group_members VALUES (?, ?, ?)",
+                    arrayOf<Any?>(profile.id.value, group.name, probeId.value),
+                )
+            }
+        }
+        db.execSQL(
+            "INSERT INTO probe_results (probe_id, revision, network_id, recorded_at, result) VALUES (?, ?, ?, ?, ?)",
+            arrayOf<Any?>(
+                result.context.probe.id.value, result.context.probe.revision.value,
+                result.context.networkId?.value, result.recordedAt.toEpochMilli(), converters.resultToString(result),
+            ),
+        )
     }
 }

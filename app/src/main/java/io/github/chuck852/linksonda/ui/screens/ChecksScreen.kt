@@ -49,6 +49,7 @@ import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.ui.checks.ChecksFilterState
 import io.github.chuck852.linksonda.ui.checks.ChecksStatusFilter
+import io.github.chuck852.linksonda.ui.checks.DisabledProbeBadge
 import io.github.chuck852.linksonda.ui.checks.FreshnessBadge
 import io.github.chuck852.linksonda.ui.checks.OutcomeBadge
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
@@ -374,6 +375,9 @@ private fun ProbeRow(
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
+                if (!probe.isEnabled) {
+                    DisabledProbeBadge()
+                }
                 if (isDemo) {
                     ProbeStatusBadge(status = probe.status)
                 }

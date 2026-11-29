@@ -15,6 +15,15 @@ import io.github.chuck852.linksonda.ui.theme.StatusBadge
 import io.github.chuck852.linksonda.ui.theme.StatusTone
 
 @Composable
+internal fun DisabledProbeBadge() {
+    StatusBadge(
+        label = stringResource(R.string.probe_disabled),
+        tone = StatusTone.NEUTRAL,
+        icon = Icons.Rounded.Info,
+    )
+}
+
+@Composable
 fun FreshnessBadge(freshness: ProbeFreshness, modifier: Modifier = Modifier) {
     val (label, tone, icon) = when (freshness) {
         ProbeFreshness.FRESH -> Triple(R.string.freshness_fresh, StatusTone.POSITIVE, Icons.Rounded.CheckCircle)

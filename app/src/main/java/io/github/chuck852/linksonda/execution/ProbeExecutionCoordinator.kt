@@ -7,6 +7,7 @@ import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
 import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
 import io.github.chuck852.linksonda.domain.ProbeHistoryState
+import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeResult
@@ -43,6 +44,7 @@ class ProbeExecutionCoordinator(
     private val history: ProbeHistoryRepository,
     private val network: NetworkSnapshotProvider,
     private val scope: CoroutineScope,
+    private val probeEnabled: suspend (ProfileId, ProbeId) -> Boolean?,
 ) {
     private data class Progress(
         val running: Set<ProbeKey> = emptySet(),
@@ -68,7 +70,9 @@ class ProbeExecutionCoordinator(
         )
 
     fun run(profile: MonitoringProfile, mode: ProbeMode) {
-        val keys = profile.preset.probes.map { it.key }
+        val checks = profile.preset.probes.filterNot { it.id in profile.disabledProbeIds }
+        if (checks.isEmpty()) return
+        val keys = checks.map { it.key }
         val started = synchronized(jobsLock) { activeProfiles.add(profile.id) }
         if (!started) {
             rejectBusy(keys)
@@ -77,8 +81,8 @@ class ProbeExecutionCoordinator(
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         scope.launch {
             try {
-                profile.preset.probes.mapNotNull { config ->
-                    start(config, mode, semaphore, joinExisting = true)
+                checks.mapNotNull { config ->
+                    start(profile.id, config, mode, semaphore, joinExisting = true)
                 }.joinAll()
             } finally {
                 clearBusy(keys)
@@ -87,13 +91,13 @@ class ProbeExecutionCoordinator(
         }
     }
 
-    fun retry(config: ProbeConfig, mode: ProbeMode) {
+    fun retry(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) {
         scope.launch {
             if (synchronized(jobsLock) { jobs[config.key] } != null) {
                 rejectBusy(setOf(config.key))
                 return@launch
             }
-            start(config, mode, semaphore = null, joinExisting = false)?.join()
+            start(profileId, config, mode, semaphore = null, joinExisting = false)?.join()
         }
     }
 
@@ -115,8 +119,11 @@ class ProbeExecutionCoordinator(
         synchronized(jobsLock) { jobs[key] }?.cancel()
     }
 
-    suspend fun test(config: ProbeConfig): ProbeExecutionOutcome =
+    suspend fun test(profileId: ProfileId?, config: ProbeConfig): ProbeExecutionOutcome? =
         withContext(Dispatchers.IO) {
+            if (profileId != null && probeEnabled(profileId, config.id) == false) {
+                return@withContext null
+            }
             gateway.execute(config, ProbeMode.MANUAL)
         }
 
@@ -137,6 +144,7 @@ class ProbeExecutionCoordinator(
             }
 
     private fun start(
+        profileId: ProfileId,
         config: ProbeConfig,
         mode: ProbeMode,
         semaphore: Semaphore?,
@@ -146,9 +154,9 @@ class ProbeExecutionCoordinator(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (semaphore == null) {
-                    execute(config, mode)
+                    execute(profileId, config, mode)
                 } else {
-                    semaphore.withPermit { execute(config, mode) }
+                    semaphore.withPermit { execute(profileId, config, mode) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -195,7 +203,10 @@ class ProbeExecutionCoordinator(
         if (removed) clearBusy(setOf(key))
     }
 
-    private suspend fun execute(config: ProbeConfig, mode: ProbeMode) {
+    private suspend fun execute(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) {
+        // This persisted check is the start boundary. Waiting jobs can be disabled while they
+        // queue for a permit. After passing the boundary a run may finish and keep its result.
+        if (probeEnabled(profileId, config.id) != true) return
         val outcome = gateway.execute(config, mode)
         currentCoroutineContext().ensureActive()
         results.saveResult(outcome.result, outcome.network)
