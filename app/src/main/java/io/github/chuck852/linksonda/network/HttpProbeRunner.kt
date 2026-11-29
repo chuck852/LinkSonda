@@ -8,9 +8,11 @@ import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
@@ -122,9 +124,14 @@ internal class HttpProbeRunner internal constructor(
                 )
             }
 
-            val decision = admission.authorize(
-                ProbeAttempt(endpointKey = host, infrastructureKey = host),
+            val attempt = ProbeAttempt(
+                targetKey = ProbeTargetKey.http(current, probe.method),
+                protocol = protocolOf(current),
+                role = if (redirects == 0) ProbeAttemptRole.PRIMARY else ProbeAttemptRole.REDIRECT,
+                endpointKey = host,
+                infrastructureKey = host,
             )
+            val decision = admission.authorize(attempt)
             if (decision is AdmissionDecision.Denied) {
                 return skipped(request, decision)
             }
@@ -145,6 +152,7 @@ internal class HttpProbeRunner internal constructor(
             val dnsState = DnsState()
             val client = clientFor(
                 probe = probe,
+                url = current,
                 state = state,
                 admission = admission,
                 dnsState = dnsState,
@@ -176,11 +184,17 @@ internal class HttpProbeRunner internal constructor(
                 }
                 val blocked = error.findBlockedResponse()
                 if (blocked != null) {
+                    val until = retryAt(blocked.retryAfter, clock)
+                    admission.reportRestriction(
+                        attempt,
+                        RestrictionReason.RATE_LIMITED,
+                        until,
+                    )
                     return completed(
                         request,
                         startNanos,
                         state,
-                        blocked.outcome(),
+                        ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, until),
                         http = HttpObservation(blocked.status),
                     )
                 }
@@ -196,14 +210,13 @@ internal class HttpProbeRunner internal constructor(
                 val status = received.code
                 val restriction = restrictionReason(status)
                 if (restriction != null) {
+                    val until = retryAt(received.header("Retry-After"), clock)
+                    admission.reportRestriction(attempt, restriction, until)
                     return completed(
                         request,
                         startNanos,
                         state,
-                        ProbeOutcome.Restricted(
-                            reason = restriction,
-                            retryAt = retryAt(received.header("Retry-After"), clock),
-                        ),
+                        ProbeOutcome.Restricted(reason = restriction, retryAt = until),
                         http = HttpObservation(status),
                     )
                 }
@@ -292,6 +305,7 @@ internal class HttpProbeRunner internal constructor(
 
     private fun clientFor(
         probe: ProbeRequest.Http,
+        url: URI,
         state: RunState,
         admission: ProbeAdmission,
         dnsState: DnsState,
@@ -322,7 +336,13 @@ internal class HttpProbeRunner internal constructor(
                 runBlocking {
                     withTimeout(remainingMillis(startNanos, timeout).milliseconds) {
                         val dnsDecision = admission.authorize(
-                            ProbeAttempt(endpointKey = host, infrastructureKey = SYSTEM_DNS),
+                            ProbeAttempt(
+                                targetKey = ProbeTargetKey.dnsBootstrap(host),
+                                protocol = ProbeProtocol.DNS_SYSTEM,
+                                role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                                endpointKey = host,
+                                infrastructureKey = SYSTEM_DNS,
+                            ),
                         )
                         if (dnsDecision is AdmissionDecision.Denied) {
                             throw AdmissionDeniedException(dnsDecision)
@@ -332,7 +352,13 @@ internal class HttpProbeRunner internal constructor(
                         if (addresses.isEmpty()) throw UnknownHostException(hostname)
                         val allowed = addresses.filter { address ->
                             val transportDecision = admission.authorize(
-                                ProbeAttempt(endpointKey = host, infrastructureKey = host),
+                                ProbeAttempt(
+                                    targetKey = ProbeTargetKey.http(url, probe.method),
+                                    protocol = protocolOf(url),
+                                    role = ProbeAttemptRole.TRANSPORT,
+                                    endpointKey = host,
+                                    infrastructureKey = host,
+                                ),
                             )
                             if (transportDecision is AdmissionDecision.Denied) {
                                 if (dnsState.denied == null) dnsState.denied = transportDecision
@@ -455,9 +481,6 @@ internal class HttpProbeRunner internal constructor(
 
     private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean =
         generateSequence(this) { it.cause }.any { it is T }
-
-    private fun BlockedResponseException.outcome(): ProbeOutcome =
-        ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, retryAt(retryAfter, clock))
 
     private fun classifyFailure(error: Throwable): ProbeOutcome {
         val chain = generateSequence(error) { it.cause }.toList()

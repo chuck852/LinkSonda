@@ -290,26 +290,29 @@ private fun target(
     expectedResponse: String,
     config: ProbeConfig?,
     exposed: Boolean,
-): CatalogTarget = CatalogTarget(
-    catalogId = id,
-    name = name,
-    protocol = protocol,
-    address = address,
-    admissionGroup = group,
-    approval = approval,
-    limits = ProbeEndpointLimits(
-        minimumInterval = minimumIntervalSeconds?.seconds,
-        endpointDailyLimit = endpointDailyLimit,
-        groupDailyLimit = groupDailyLimit,
-    ),
-    regionGroup = regionGroup,
-    blockedRegions = blockedRegions,
-    expectedResponse = expectedResponse,
-    targetKey = "$protocol:$address",
-    identity = endpointIdentity(protocol, address, group, approval, minimumIntervalSeconds, endpointDailyLimit, groupDailyLimit, "$protocol:$address"),
-    config = config,
-    exposed = exposed,
-)
+): CatalogTarget {
+    val targetKey = catalogTargetKey(protocol, address, config)
+    return CatalogTarget(
+        catalogId = id,
+        name = name,
+        protocol = protocol,
+        address = address,
+        admissionGroup = group,
+        approval = approval,
+        limits = ProbeEndpointLimits(
+            minimumInterval = minimumIntervalSeconds?.seconds,
+            endpointDailyLimit = endpointDailyLimit,
+            groupDailyLimit = groupDailyLimit,
+        ),
+        regionGroup = regionGroup,
+        blockedRegions = blockedRegions,
+        expectedResponse = expectedResponse,
+        targetKey = targetKey,
+        identity = endpointIdentity(protocol, address, group, approval, minimumIntervalSeconds, endpointDailyLimit, groupDailyLimit, targetKey),
+        config = config,
+        exposed = exposed,
+    )
+}
 
 private fun endpointIdentity(
     protocol: String,

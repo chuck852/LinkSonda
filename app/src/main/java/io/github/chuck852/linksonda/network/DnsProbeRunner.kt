@@ -10,15 +10,18 @@ import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProbeTiming
 import io.github.chuck852.linksonda.domain.SkipReason
+import io.github.chuck852.linksonda.domain.SocketEndpoint
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -114,7 +117,13 @@ internal class DnsProbeRunner internal constructor(
         val host = normalizeDnsName(question.name)
             ?: return completed(request, startNanos, phases, ProbeOutcome.Failed(FailureReason.DNS))
         val decision = admission.authorize(
-            ProbeAttempt(endpointKey = host, infrastructureKey = SYSTEM_DNS),
+            ProbeAttempt(
+                targetKey = ProbeTargetKey.systemDns(question.copy(name = host)),
+                protocol = ProbeProtocol.DNS_SYSTEM,
+                role = ProbeAttemptRole.PRIMARY,
+                endpointKey = host,
+                infrastructureKey = SYSTEM_DNS,
+            ),
         )
         if (decision is AdmissionDecision.Denied) {
             return skipped(request, decision)
@@ -206,7 +215,13 @@ internal class DnsProbeRunner internal constructor(
             }
             else -> {
                 val decision = admission.authorize(
-                    ProbeAttempt(endpointKey = resolverHost, infrastructureKey = SYSTEM_DNS),
+                    ProbeAttempt(
+                        targetKey = ProbeTargetKey.dnsBootstrap(resolverHost),
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = resolverHost,
+                        infrastructureKey = SYSTEM_DNS,
+                    ),
                 )
                 if (decision is AdmissionDecision.Denied) {
                     return skipped(request, decision)
@@ -341,7 +356,17 @@ internal class DnsProbeRunner internal constructor(
         onObservation: (DnsObservation) -> Unit,
     ): DirectAttempt {
         val decision = admission.authorize(
-            ProbeAttempt(endpointKey = questionHost, infrastructureKey = resolverKey),
+            ProbeAttempt(
+                targetKey = ProbeTargetKey.directDns(
+                    transport = DnsTransport.UDP,
+                    resolver = SocketEndpoint(resolverKey, port),
+                    question = question.copy(name = questionHost),
+                ),
+                protocol = ProbeProtocol.DNS_UDP,
+                role = ProbeAttemptRole.PRIMARY,
+                endpointKey = questionHost,
+                infrastructureKey = resolverKey,
+            ),
         )
         if (decision is AdmissionDecision.Denied) return DirectAttempt.Denied(decision)
 
@@ -419,7 +444,17 @@ internal class DnsProbeRunner internal constructor(
         fallback: DnsObservation?,
     ): DirectAttempt {
         val decision = admission.authorize(
-            ProbeAttempt(endpointKey = questionHost, infrastructureKey = resolverKey),
+            ProbeAttempt(
+                targetKey = ProbeTargetKey.directDns(
+                    transport = DnsTransport.TCP,
+                    resolver = SocketEndpoint(resolverKey, port),
+                    question = question.copy(name = questionHost),
+                ),
+                protocol = ProbeProtocol.DNS_TCP,
+                role = if (fallback == null) ProbeAttemptRole.PRIMARY else ProbeAttemptRole.FALLBACK,
+                endpointKey = questionHost,
+                infrastructureKey = resolverKey,
+            ),
         )
         if (decision is AdmissionDecision.Denied) return DirectAttempt.Denied(decision)
 

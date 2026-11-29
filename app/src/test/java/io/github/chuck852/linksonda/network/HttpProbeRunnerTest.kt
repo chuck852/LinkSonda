@@ -12,16 +12,22 @@ import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
+import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
+import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
+import io.github.chuck852.linksonda.domain.ProbeProtocol
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
+import java.io.File
 import java.net.InetAddress
 import java.net.URI
 import java.net.UnknownHostException
@@ -41,9 +47,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class HttpProbeRunnerTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
     private val fixedNow = Instant.parse("2026-11-28T12:00:00Z")
     private val clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
 
@@ -66,7 +77,18 @@ class HttpProbeRunnerTest {
             assertNotNull(completed.timing.phases[ProbePhase.TCP_CONNECT])
             assertNotNull(completed.timing.phases[ProbePhase.HTTP_FIRST_BYTE])
             assertNull(completed.timing.phases[ProbePhase.TLS_HANDSHAKE])
-            assertEquals(listOf(ProbeAttempt("127.0.0.1", "127.0.0.1")), admission.attempts)
+            assertEquals(
+                listOf(
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:${server.url("/check")}",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "127.0.0.1",
+                        infrastructureKey = "127.0.0.1",
+                    ),
+                ),
+                admission.attempts,
+            )
             assertEquals(1, server.calls().size)
             assertNull(server.failure())
         }
@@ -124,7 +146,101 @@ class HttpProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
             assertEquals(listOf("/start", "/final"), server.calls().map { it.path })
             assertEquals(2, admission.attempts.size)
-            assertEquals(admission.attempts[0], admission.attempts[1])
+            assertEquals(ProbeAttemptRole.PRIMARY, admission.attempts[0].role)
+            assertEquals("HTTP:GET:${server.url("/start")}", admission.attempts[0].targetKey)
+            assertEquals(ProbeAttemptRole.REDIRECT, admission.attempts[1].role)
+            assertEquals("HTTP:GET:${server.url("/final")}", admission.attempts[1].targetKey)
+        }
+    }
+
+    @Test
+    fun redirectRestrictionIsReportedForTheRedirectHop() {
+        LocalHttpServer { _ ->
+            HttpResponseSpec(
+                status = 429,
+                headers = mapOf("Retry-After" to "120"),
+            )
+        }.use { limited ->
+            LocalHttpServer { _ ->
+                HttpResponseSpec(
+                    status = 302,
+                    headers = mapOf("Location" to limited.url("/limited")),
+                )
+            }.use { origin ->
+                val admission = RecordingAdmission()
+                val result = runProbe(
+                    runner = runner(),
+                    request = httpRequest(origin.url("/start")),
+                    admission = admission,
+                )
+
+                assertEquals(
+                    ProbeOutcome.Restricted(
+                        RestrictionReason.RATE_LIMITED,
+                        fixedNow.plusSeconds(120),
+                    ),
+                    completed(result).outcome,
+                )
+                val restriction = admission.restrictions.single()
+                assertEquals(RestrictionReason.RATE_LIMITED, restriction.reason)
+                assertEquals(fixedNow.plusSeconds(120), restriction.retryAt)
+                assertEquals(ProbeAttemptRole.REDIRECT, restriction.attempt.role)
+                assertEquals(
+                    "HTTP:GET:${limited.url("/limited")}",
+                    restriction.attempt.targetKey,
+                )
+                assertEquals("127.0.0.1", restriction.attempt.endpointKey)
+            }
+        }
+    }
+
+    @Test
+    fun redirectAndTransportAttemptsUseTheCurrentSchemeProtocol() {
+        LocalHttpServer(https = true) { _ ->
+            HttpResponseSpec(status = 200, body = "secure".toByteArray())
+        }.use { secure ->
+            LocalHttpServer { _ ->
+                HttpResponseSpec(
+                    status = 302,
+                    headers = mapOf("Location" to "https://localhost:${secure.port}/final"),
+                )
+            }.use { cleartext ->
+                val admission = RecordingAdmission()
+                val result = runProbe(
+                    runner = runner(
+                        trustTestTls = true,
+                        hostResolver = HostResolver { _, _ ->
+                            listOf(InetAddress.getByName("127.0.0.1"))
+                        },
+                    ),
+                    request = httpRequest(cleartext.url("/start")),
+                    admission = admission,
+                )
+
+                assertEquals(ProbeOutcome.Matched, completed(result).outcome)
+                assertEquals(
+                    listOf(
+                        ProbeAttemptRole.PRIMARY,
+                        ProbeAttemptRole.REDIRECT,
+                        ProbeAttemptRole.DNS_BOOTSTRAP,
+                        ProbeAttemptRole.TRANSPORT,
+                    ),
+                    admission.attempts.map { it.role },
+                )
+                assertEquals(
+                    listOf(
+                        ProbeProtocol.HTTP,
+                        ProbeProtocol.HTTPS,
+                        ProbeProtocol.DNS_SYSTEM,
+                        ProbeProtocol.HTTPS,
+                    ),
+                    admission.attempts.map { it.protocol },
+                )
+                assertEquals(
+                    "HTTPS:GET:https://localhost:${secure.port}/final",
+                    admission.attempts[3].targetKey,
+                )
+            }
         }
     }
 
@@ -236,9 +352,11 @@ class HttpProbeRunnerTest {
                 body = "busy".toByteArray(),
             )
         }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(),
                 request = httpRequest(server.url("/")),
+                admission = admission,
             )
 
             val completed = completed(result)
@@ -250,6 +368,19 @@ class HttpProbeRunnerTest {
                 completed.outcome,
             )
             assertEquals(HttpObservation(503), completed.observations.http)
+            val restriction = admission.restrictions.single()
+            assertEquals(
+                ProbeAttempt(
+                    targetKey = "HTTP:GET:${server.url("/")}",
+                    protocol = ProbeProtocol.HTTP,
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "127.0.0.1",
+                    infrastructureKey = "127.0.0.1",
+                ),
+                restriction.attempt,
+            )
+            assertEquals(RestrictionReason.RATE_LIMITED, restriction.reason)
+            assertEquals(fixedNow.plusSeconds(120), restriction.retryAt)
         }
     }
 
@@ -372,10 +503,34 @@ class HttpProbeRunnerTest {
             assertEquals(1, server.calls().size)
             assertEquals(
                 listOf(
-                    ProbeAttempt("multi.test", "multi.test"),
-                    ProbeAttempt("multi.test", "system-dns"),
-                    ProbeAttempt("multi.test", "multi.test"),
-                    ProbeAttempt("multi.test", "multi.test"),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "DNS_SYSTEM:multi.test",
+                        protocol = ProbeProtocol.DNS_SYSTEM,
+                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "system-dns",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
+                    ProbeAttempt(
+                        targetKey = "HTTP:GET:http://multi.test:${server.port}/",
+                        protocol = ProbeProtocol.HTTP,
+                        role = ProbeAttemptRole.TRANSPORT,
+                        endpointKey = "multi.test",
+                        infrastructureKey = "multi.test",
+                    ),
                 ),
                 admission.attempts,
             )
@@ -475,15 +630,21 @@ class HttpProbeRunnerTest {
                 headers = mapOf("Retry-After" to "Sat, 28 Nov 2026 12:30:00 GMT"),
             )
         }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(),
                 request = httpRequest(server.url("/")),
+                admission = admission,
             )
 
             assertEquals(
                 ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, retryAt),
                 completed(result).outcome,
             )
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.RATE_LIMITED, restriction.reason)
+            assertEquals(retryAt, restriction.retryAt)
+            assertEquals("HTTP:GET:${server.url("/")}", restriction.attempt.targetKey)
         }
     }
 
@@ -511,16 +672,65 @@ class HttpProbeRunnerTest {
     }
 
     @Test
-    fun forbiddenIsAccessDenied() {
+    fun forbiddenIsAccessDeniedAndReported() {
         LocalHttpServer { _ -> HttpResponseSpec(status = 403) }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(),
                 request = httpRequest(server.url("/")),
+                admission = admission,
             )
 
             assertEquals(
                 ProbeOutcome.Restricted(RestrictionReason.ACCESS_DENIED),
                 completed(result).outcome,
+            )
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.ACCESS_DENIED, restriction.reason)
+            assertNull(restriction.retryAt)
+            assertEquals("HTTP:GET:${server.url("/")}", restriction.attempt.targetKey)
+        }
+    }
+
+    @Test
+    fun rateLimitedResponseCoolsTheTargetForTheNextExecution() = runBlocking {
+        LocalHttpServer { _ ->
+            HttpResponseSpec(status = 429, headers = mapOf("Retry-After" to "120"))
+        }.use { server ->
+            val url = server.url("/")
+            val targetKey = "HTTP:GET:$url"
+            val identity = ProbeEndpointIdentity(
+                endpointKey = "127.0.0.1",
+                infrastructureKey = "127.0.0.1",
+                admissionGroup = "local-http",
+                approval = ProbeEndpointApproval.MANUAL_ONLY,
+                allowedProtocols = setOf(ProbeProtocol.HTTP),
+                allowedTargets = setOf(targetKey),
+            )
+            val controller = AdmissionController(
+                FileAdmissionStore(File(temporary.newFolder(), "admission.json")),
+                MapPolicyIndex(mapOf("127.0.0.1" to identity)),
+                AdmissionPolicy(),
+                clock,
+            )
+            val target = ProbeExecutionTarget(identity, ProbeProtocol.HTTP, targetKey)
+
+            val result = runner().run(
+                probeRunRequest(httpRequest(url), 3.seconds),
+                controller.scoped(target, ProbeMode.MANUAL),
+            )
+
+            assertEquals(
+                ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, fixedNow.plusSeconds(120)),
+                completed(result).outcome,
+            )
+            val denied = controller.authorizeExecution(target, ProbeMode.MANUAL)
+            assertTrue("$denied", denied is AdmissionDecision.Denied)
+            denied as AdmissionDecision.Denied
+            assertEquals(SkipReason.COOLDOWN, denied.reason)
+            assertTrue(
+                "${denied.nextAllowedAt}",
+                denied.nextAllowedAt != null && denied.nextAllowedAt!!.isAfter(fixedNow.plusSeconds(60)),
             )
         }
     }
@@ -802,14 +1012,29 @@ class HttpProbeRunnerTest {
         return skipped
     }
 
+    private data class RecordedRestriction(
+        val attempt: ProbeAttempt,
+        val reason: RestrictionReason,
+        val retryAt: Instant?,
+    )
+
     private class RecordingAdmission(
         private val decisions: List<AdmissionDecision> = listOf(AdmissionDecision.Allowed),
     ) : ProbeAdmission {
         val attempts = mutableListOf<ProbeAttempt>()
+        val restrictions = mutableListOf<RecordedRestriction>()
 
         override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision {
             attempts += attempt
             return decisions.getOrElse(attempts.lastIndex) { AdmissionDecision.Allowed }
+        }
+
+        override suspend fun reportRestriction(
+            attempt: ProbeAttempt,
+            reason: RestrictionReason,
+            retryAt: Instant?,
+        ) {
+            restrictions += RecordedRestriction(attempt, reason, retryAt)
         }
     }
 }

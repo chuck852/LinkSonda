@@ -31,18 +31,6 @@ data class ProbeAttempt(
                 infrastructureKey.isNotBlank(),
         )
     }
-
-    @Deprecated(
-        "Use the concrete target/protocol/role constructor; this shim is removed before #23 merge",
-        level = DeprecationLevel.WARNING,
-    )
-    constructor(endpointKey: String, infrastructureKey: String) : this(
-        targetKey = endpointKey,
-        protocol = ProbeProtocol.TCP,
-        role = ProbeAttemptRole.PRIMARY,
-        endpointKey = endpointKey,
-        infrastructureKey = infrastructureKey,
-    )
 }
 
 sealed interface AdmissionDecision {
