@@ -324,7 +324,11 @@ class AdmissionControllerPolicyTest {
         val directIdentity = requireNotNull(
             source.policyFor(testAttempt("ya.ru")),
         )
-        val directTarget = testTarget(directIdentity)
+        val directTarget = testTarget(
+            directIdentity,
+            protocol = directIdentity.allowedProtocols.first(),
+            targetKey = directIdentity.allowedTargets.first(),
+        )
         assertDenied(
             "direct disabled site",
             SkipReason.NOT_ALLOWED,
