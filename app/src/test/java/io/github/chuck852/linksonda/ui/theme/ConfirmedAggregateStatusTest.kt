@@ -25,6 +25,20 @@ class ConfirmedAggregateStatusTest {
     }
 
     @Test
+    fun firstCompositionDuringARunStartsUnknownInsteadOfLiveCandidate() {
+        val initial = initialConfirmedAggregateStatus(AggregateStatus.PARTIAL, running = true)
+
+        assertEquals(AggregateStatus.UNKNOWN, initial.value)
+    }
+
+    @Test
+    fun firstCompositionWhileIdleUsesTheLiveCandidate() {
+        val initial = initialConfirmedAggregateStatus(AggregateStatus.AVAILABLE, running = false)
+
+        assertEquals(AggregateStatus.AVAILABLE, initial.value)
+    }
+
+    @Test
     fun restoredStatusIsKeptWhenCompositionStartsDuringARun() {
         val scope = SaverScope { true }
         val confirmed = ConfirmedAggregateStatus(AggregateStatus.AVAILABLE)

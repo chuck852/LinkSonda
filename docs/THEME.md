@@ -12,7 +12,7 @@ The design system lives in `app/src/main/java/io/github/chuck852/linksonda/ui/th
 | Brightness | `SYSTEM` (default), `LIGHT`, `DARK` | System follows the Android setting. |
 | Confirmed status | `ConfirmedAggregateStatus` | Only a confirmed aggregate status can change the adaptive palette. |
 
-The aggregate status is deliberately wrapped in `ConfirmedAggregateStatus`. Callers keep the last confirmed value while a manual check is running. `ProbeLifecycleBadge` renders `RUNNING` separately and never replaces availability. A single probe failure does not change the root theme. Mixed UP/DOWN or stale/missing results are `PARTIAL`; only an all-fresh DOWN set is `UNAVAILABLE`, and only an all-fresh UP set is `AVAILABLE`. Status and navigation bar icon appearance follows the effective light or dark brightness.
+The aggregate status is deliberately wrapped in `ConfirmedAggregateStatus`. Callers keep the last confirmed value while a manual check is running. The value is saveable: activity recreation during a run restores the confirmed palette, and a composition without saved state that starts while the execution layer reports a run in flight uses `UNKNOWN` instead of an unconfirmed intermediate result. `ProbeLifecycleBadge` renders `RUNNING` separately and never replaces availability. A single probe failure does not change the root theme. Mixed UP/DOWN or stale/missing results are `PARTIAL`; only an all-fresh DOWN set is `UNAVAILABLE`, and only an all-fresh UP set is `AVAILABLE`. Status and navigation bar icon appearance follows the effective light or dark brightness.
 
 ## Aggregate palettes
 
