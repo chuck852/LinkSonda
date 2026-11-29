@@ -15,6 +15,7 @@ import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeGroup
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeRevision
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
@@ -57,6 +58,9 @@ class RoomProfileRepository(
 
     suspend fun probeEnabled(profileId: ProfileId, probeId: ProbeId): Boolean? =
         profileDao.probeEnabled(profileId.value, probeId.value)
+
+    internal suspend fun readProfile(profileId: ProfileId): MonitoringProfile? =
+        database.withTransaction { profileDao.find(profileId.value)?.let { loadProfile(it).definition } }
 
     suspend fun setProbeEnabled(profileId: ProfileId, probeId: ProbeId, enabled: Boolean): Boolean =
         database.withTransaction {
@@ -253,10 +257,15 @@ class RoomResultRepository(
     override suspend fun saveResult(result: ProbeResult, network: NetworkSnapshot?) =
         saveObservation(result, network, null, null)
 
-    internal suspend fun saveRun(outcome: ProbeExecutionOutcome, run: ProbeStatusRun, activeSession: () -> String?) {
+    internal suspend fun saveRun(
+        outcome: ProbeExecutionOutcome,
+        run: ProbeStatusRun,
+        mode: ProbeMode? = null,
+        activeSession: () -> String?,
+    ) {
         val captured = when (val result = outcome.result) {
-            is ProbeResult.Completed -> result.copy(networkAtRun = outcome.network)
-            is ProbeResult.Skipped -> result.copy(networkAtRun = outcome.network)
+            is ProbeResult.Completed -> result.copy(networkAtRun = outcome.network, executionMode = mode)
+            is ProbeResult.Skipped -> result.copy(networkAtRun = outcome.network, executionMode = mode)
         }
         saveObservation(captured, outcome.network, run, outcome.networkSessionId?.let { sessionId ->
             { sessionId.takeIf { it == activeSession() } }

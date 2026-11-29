@@ -11,6 +11,7 @@ import io.github.chuck852.linksonda.domain.MonitoringSchedule
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeFreshness
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeStatus
@@ -256,11 +257,12 @@ class RoomProbeStatusTest {
         )
         val first = match(0).copy(networkAtRun = null)
         val second = match(1).copy(networkAtRun = null)
-        results.saveRun(ProbeExecutionOutcome(first, initial, SESSION), run) { SESSION }
-        results.saveRun(ProbeExecutionOutcome(second, later, SESSION), run) { SESSION }
+        results.saveRun(ProbeExecutionOutcome(first, initial, SESSION), run, ProbeMode.BACKGROUND) { SESSION }
+        results.saveRun(ProbeExecutionOutcome(second, later, SESSION), run, ProbeMode.MANUAL) { SESSION }
 
         val historical = results.observeResults(first.context).first()
         assertEquals(listOf(later, initial), historical.map { it.networkAtRun })
+        assertEquals(listOf(ProbeMode.MANUAL, ProbeMode.BACKGROUND), historical.map { it.executionMode })
         assertEquals(listOf(second.recordedAt, first.recordedAt), historical.map { it.recordedAt })
     }
 

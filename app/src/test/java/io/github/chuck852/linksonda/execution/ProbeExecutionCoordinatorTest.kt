@@ -38,7 +38,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +94,59 @@ class ProbeExecutionCoordinatorTest {
         assertEquals(setOf<NetworkSnapshot?>(networkA), results.saved.map { it.second }.toSet())
         assertEquals(emptyMap<ProbeKey, String>(), coordinator.state.value.errors)
         assertEquals(0, provider.captures)
+    }
+
+    @Test
+    fun stoppingOwnedBackgroundWorkDoesNotCancelAnIndependentManualRun() = runBlocking {
+        val probe = config("scheduled")
+        val manual = config("manual")
+        val backgroundEntered = CompletableDeferred<Unit>()
+        val manualEntered = CompletableDeferred<Unit>()
+        val releaseManual = CompletableDeferred<Unit>()
+        val backgroundClosed = CompletableDeferred<Unit>()
+        val published = CopyOnWriteArrayList<ProbeKey>()
+        val calls = CopyOnWriteArrayList<Pair<ProbeKey, ProbeMode>>()
+        val coordinator = ProbeExecutionCoordinator(
+            gateway = FakeGateway { _, _ -> error("Stored executions must use the shared production hook") },
+            results = results,
+            history = history,
+            network = provider,
+            scope = scope,
+            probeEnabled = { _, _ -> true },
+            executeStored = { _, config, mode, expectedSession ->
+                calls += config.key to mode
+                if (mode == ProbeMode.BACKGROUND) {
+                    assertEquals("session", expectedSession)
+                    backgroundEntered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        backgroundClosed.complete(Unit)
+                    }
+                }
+                assertNull(expectedSession)
+                manualEntered.complete(Unit)
+                releaseManual.await()
+                completed(config, networkA).result.also { published += config.key }
+            },
+        )
+
+        withTimeout(5_000) {
+            val session = async { coordinator.runBackground(defaultProfileId, probe, "session") }
+            backgroundEntered.await()
+            coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
+            coordinator.retry(defaultProfileId, manual, ProbeMode.MANUAL)
+            manualEntered.await()
+            session.cancelAndJoin()
+            backgroundClosed.await()
+            coordinator.state.first { it.running == setOf(manual.key) }
+            assertTrue(published.isEmpty())
+            releaseManual.complete(Unit)
+            awaitIdle(coordinator)
+        }
+
+        assertEquals(listOf(probe.key to ProbeMode.BACKGROUND, manual.key to ProbeMode.MANUAL), calls)
+        assertEquals(listOf(manual.key), published)
     }
 
     @Test

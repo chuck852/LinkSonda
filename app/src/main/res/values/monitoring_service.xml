@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monitoring_service_channel">Monitoring session controls</string>
+    <string name="monitoring_service_title">LinkSonda monitoring</string>
+    <string name="monitoring_service_running">Background monitoring is active</string>
+    <string name="monitoring_service_paused">Background monitoring is paused</string>
+    <string name="monitoring_service_pause">Pause</string>
+    <string name="monitoring_service_resume">Resume</string>
+    <string name="monitoring_service_stop">Stop</string>
+</resources>

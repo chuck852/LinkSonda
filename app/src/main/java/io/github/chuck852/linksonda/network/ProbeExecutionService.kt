@@ -48,11 +48,22 @@ internal class ProbeExecutionService(
 ) : ProbeExecutionGateway {
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
-    override suspend fun execute(config: ProbeConfig, mode: ProbeMode): ProbeExecutionOutcome {
+    override suspend fun execute(config: ProbeConfig, mode: ProbeMode): ProbeExecutionOutcome =
+        checkNotNull(execute(config, mode, expectedSessionId = null))
+
+    internal suspend fun executeInSession(config: ProbeConfig, expectedSessionId: String): ProbeExecutionOutcome? =
+        execute(config, ProbeMode.BACKGROUND, expectedSessionId)
+
+    private suspend fun execute(
+        config: ProbeConfig,
+        mode: ProbeMode,
+        expectedSessionId: String?,
+    ): ProbeExecutionOutcome? {
         val runner = registry.runnerFor(config.request)
             ?: return skipped(config, network = null, SkipReason.UNSUPPORTED)
-        val session = captureNetwork()
-            ?: return skipped(config, network = null, SkipReason.NO_NETWORK)
+        val captured = captureNetwork()
+        if (expectedSessionId != null && captured?.statusId != expectedSessionId) return null
+        val session = captured ?: return skipped(config, network = null, SkipReason.NO_NETWORK)
         val network = session.snapshot
         if (config.request.isBlockedByLocalAccess()) {
             return skipped(config, network, SkipReason.PERMISSION_DENIED, sessionId = session.statusId)

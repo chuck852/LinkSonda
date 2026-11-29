@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monitoring_service_channel">Управление сеансом мониторинга</string>
+    <string name="monitoring_service_title">Мониторинг LinkSonda</string>
+    <string name="monitoring_service_running">Фоновый мониторинг активен</string>
+    <string name="monitoring_service_paused">Фоновый мониторинг на паузе</string>
+    <string name="monitoring_service_pause">Пауза</string>
+    <string name="monitoring_service_resume">Продолжить</string>
+    <string name="monitoring_service_stop">Остановить</string>
+</resources>
