@@ -8,7 +8,7 @@
 
 `AppNavigationState` is a saveable list of routes: top-level tabs, filtered Checks and Settings. Selecting a tab returns to its root; group cards and Settings push one route; the back action pops it. The shell has no separate navigation dependency.
 
-Production maps the active stored profile to `OverviewUiState`: availability is UNKNOWN, freshness is missing, network context is unknown, and no profile, group or result is invented. `ChecksScreen` shows the profile's checks or one group filter; Presets lists stored profiles and a collapsed section with 11 verified manual presets; History remains an empty state. The profile and result repositories are connected to the production UI; the latest results and recent history are read through `RoomProbeHistoryRepository` for the active profile.
+Production maps the active stored profile to `OverviewUiState`: before any run availability is UNKNOWN, freshness is missing and network context is unknown; after a manual run the real latest results drive the same projection, and no profile, group or result is invented. `ChecksScreen` shows the profile's checks or one group filter; Presets lists stored profiles and a collapsed section with 11 verified manual presets; History remains an empty state. The profile and result repositories are connected to the production UI; the latest results and recent history are read through `RoomProbeHistoryRepository` for the active profile.
 
 The debug source set contains `OverviewDemoActivity`, demo scenarios and Compose previews. Every demo screen has a visible banner, sends no request and persists nothing. Debug classes and preview resources are excluded from release builds. See [navigation and overview](NAVIGATION.md) for screens, states and accessibility checks.
 
