@@ -2,6 +2,8 @@ package io.github.chuck852.linksonda.ui.profiles
 
 import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.MonitoringProfile
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
+import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeFreshness
@@ -35,27 +37,30 @@ fun MonitoringProfile.toOverviewUiState(
     history: Map<ProbeKey, ProbeHistoryState> = emptyMap(),
     running: Set<ProbeKey> = emptySet(),
     now: Instant = Instant.now(),
+    network: NetworkSnapshot? = null,
 ): OverviewUiState {
     val configs = preset.probes.associateBy { it.id }
+    val profileKeys = preset.probes.map { it.key }.toSet()
+    val activeRunning = running.intersect(profileKeys)
     val assigned = mutableSetOf<io.github.chuck852.linksonda.domain.ProbeId>()
     val groups = mutableListOf<GroupUiSummary>()
     val probes = mutableListOf<ProbeListItem>()
 
     for (group in this.groups) {
-        addGroup(group, configs, assigned, groups, probes, history, running, schedule.interval, now)
+        addGroup(group, configs, assigned, groups, probes, history, activeRunning, schedule.interval, now)
     }
     val ungrouped = preset.probes.filterNot { it.id in assigned }
     if (ungrouped.isNotEmpty()) {
         val group = groupSummary(
             id = UNGROUPED_GROUP_ID,
             name = ungroupedGroupName,
-            states = ungrouped.map { it.historyState(history[it.key], running, schedule.interval, now) },
+            states = ungrouped.map { it.historyState(history[it.key], activeRunning, schedule.interval, now) },
         )
         groups += group
         probes += ungrouped.map { config ->
             ProbeListItem(
                 config,
-                config.historyState(history[config.key], running, schedule.interval, now),
+                config.historyState(history[config.key], activeRunning, schedule.interval, now),
                 group.id,
                 group.name,
             )
@@ -82,7 +87,9 @@ fun MonitoringProfile.toOverviewUiState(
         lastUpdatedSecondsAgo = lastUpdatedSecondsAgo,
         monitoring = OverviewMonitoring.NOT_CONFIGURED,
         network = NetworkUiSummary(
-            contextKnown = latestCompleted?.context?.networkId != null,
+            contextKnown = network != null,
+            transports = network?.transports ?: emptySet(),
+            validation = network?.validation ?: NetworkValidation.UNKNOWN,
         ),
         activeProfile = ProfileUiSummary(
             id = id.value,
@@ -91,7 +98,7 @@ fun MonitoringProfile.toOverviewUiState(
         ),
         groups = groups,
         probes = probes,
-        manualCheck = if (running.isEmpty()) ManualCheckState.IDLE else ManualCheckState.RUNNING,
+        manualCheck = if (activeRunning.isEmpty()) ManualCheckState.IDLE else ManualCheckState.RUNNING,
         isDemo = false,
     )
 }
@@ -147,8 +154,7 @@ private fun ProbeConfig.historyState(
 ): ProbeState {
     val current = history?.current
     val completed = current?.lastCompleted
-    val skipped = listOfNotNull(current?.lastSkipped, history?.networklessSkipped)
-        .maxByOrNull { it.recordedAt }
+    val skipped = current?.lastSkipped ?: history?.networklessSkipped?.takeIf { completed == null }
     val context = completed?.context ?: skipped?.context ?: ProbeContext(key, null)
     val status = when (val outcome = completed?.outcome) {
         null -> ProbeStatus.UNKNOWN

@@ -177,6 +177,70 @@ class ProfileOverviewTest {
     }
 
     @Test
+    fun completedResultAndNetworklessSkipDoNotMixContexts() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(30))
+        val skipped = ProbeResult.Skipped(
+            context = ProbeContext(tcp.key, null),
+            recordedAt = now.minusSeconds(10),
+            reason = SkipReason.NO_NETWORK,
+        )
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UP,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = skipped,
+            ),
+        )
+
+        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(completed, item.lastCompleted)
+        assertNull(item.lastSkipped)
+    }
+
+    @Test
+    fun runningKeysFromAnotherProfileDoNotMarkThisProfileRunning() {
+        val other = ProbeConfig(
+            ProbeId("other"),
+            "Other",
+            ProbeRequest.TcpConnect(SocketEndpoint("other.example", 443)),
+            5.minutes,
+        )
+
+        val state = profile.toOverviewUiState(
+            "Other checks",
+            running = setOf(other.key),
+        )
+
+        assertTrue(state.probes.all { it.state.lifecycle == ProbeLifecycle.IDLE })
+        assertEquals(ManualCheckState.IDLE, state.manualCheck)
+    }
+
+    @Test
+    fun networkSummaryUsesCurrentSnapshot() {
+        val network = NetworkSnapshot(
+            id = NetworkId("wifi"),
+            capturedAt = Instant.parse("2026-11-29T12:00:00Z"),
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+
+        val state = profile.toOverviewUiState("Other checks", network = network)
+
+        assertTrue(state.network.contextKnown)
+        assertEquals(setOf(NetworkTransport.WIFI), state.network.transports)
+        assertEquals(NetworkValidation.VALIDATED, state.network.validation)
+    }
+
+    @Test
     fun oldCompletedResultIsStale() {
         val now = Instant.parse("2026-11-29T12:00:00Z")
         val completed = completed(tcp, ProbeOutcome.Matched, now.minusSeconds(601))

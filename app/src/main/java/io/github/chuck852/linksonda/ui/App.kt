@@ -152,6 +152,7 @@ fun LinkSondaApp(
                 executionHistory,
                 executionState?.running ?: emptySet(),
                 now,
+                executionState?.currentNetwork,
             ) ?: OverviewUiState.Empty
         }
     }
@@ -574,8 +575,10 @@ fun LinkSondaApp(
                         val targetProfile = route.profileId?.let { id ->
                             profiles.firstOrNull { it.id.value == id }
                         } ?: if (route.profileId == null) activeStoredProfile else null
-                        val editorOverview = targetProfile?.toOverviewUiState(ungroupedGroupName)
-                            ?: currentOverview
+                        val editorOverview = targetProfile?.toOverviewUiState(
+                            ungroupedGroupName,
+                            network = executionState?.currentNetwork,
+                        ) ?: currentOverview
                         val item = route.probeId?.let { editorOverview.probe(ProbeId(it)) }
                         if (route.profileId != null && targetProfile == null) {
                             Box(
