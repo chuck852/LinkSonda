@@ -179,11 +179,12 @@ private fun ProbeConfig.historyState(
     networkId: NetworkId?,
 ): ProbeState {
     // The history flow and the current network can update on different frames. Never attach a row
-    // captured on another network to the current network's state.
-    val current = history?.current?.takeIf { networkId == null || it.context.networkId == networkId }
+    // captured on another network to the current network's state. A null current network only
+    // matches genuinely networkless rows; it is not a wildcard.
+    val current = history?.current?.takeIf { it.context.networkId == networkId }
     val completed = current?.lastCompleted
     val skipped = current?.lastSkipped ?: history?.networklessSkipped?.takeIf { completed == null }
-    val context = completed?.context ?: skipped?.context ?: ProbeContext(key, networkId)
+    val context = completed?.context ?: skipped?.context ?: ProbeContext(key, null)
     val status = when (val outcome = completed?.outcome) {
         null -> ProbeStatus.UNKNOWN
         ProbeOutcome.Matched -> ProbeStatus.UP

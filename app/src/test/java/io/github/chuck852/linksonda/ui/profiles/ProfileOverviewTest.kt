@@ -122,6 +122,7 @@ class ProfileOverviewTest {
             history = history,
             running = setOf(tcp.key),
             now = now,
+            network = testNetwork(now),
         )
 
         val item = requireNotNull(state.probe(tcp.id))
@@ -170,7 +171,13 @@ class ProfileOverviewTest {
             ),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(ProbeStatus.PENDING, state.probe(tcp.id)?.status)
         assertEquals(ProbeStatus.UNKNOWN, state.probe(dns.id)?.status)
@@ -196,7 +203,13 @@ class ProfileOverviewTest {
             ),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
@@ -225,7 +238,13 @@ class ProfileOverviewTest {
             ),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         val item = requireNotNull(state.probe(tcp.id))
         assertEquals(completed, item.lastCompleted)
@@ -284,7 +303,13 @@ class ProfileOverviewTest {
             ),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(ProbeFreshness.STALE, state.probe(tcp.id)?.freshness)
     }
@@ -297,7 +322,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(OverviewFreshness.FRESH, state.freshness)
@@ -314,7 +345,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
         )
 
-        val state = grouped.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.groups.single().status)
         assertEquals(2, state.groups.single().totalProbes)
@@ -328,7 +365,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.UNAVAILABLE, state.aggregateStatus)
         assertEquals(ProbeStatus.DOWN, state.probe(tcp.id)?.status)
@@ -343,7 +386,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Matched, now),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
         assertEquals(OverviewFreshness.FRESH, state.freshness)
@@ -358,7 +407,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Matched, now.minusSeconds(601)),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(OverviewFreshness.STALE, state.freshness)
@@ -370,7 +425,13 @@ class ProfileOverviewTest {
         val now = Instant.parse("2026-11-29T12:00:00Z")
         val history = historyOf(completed(tcp, ProbeOutcome.Matched, now))
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(OverviewFreshness.STALE, state.freshness)
@@ -385,7 +446,13 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now.minusSeconds(601)),
         )
 
-        val state = grouped.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(AggregateStatus.PARTIAL, state.groups.single().status)
@@ -402,11 +469,47 @@ class ProfileOverviewTest {
             completed(dns, ProbeOutcome.Failed(FailureReason.TIMEOUT), now.minusSeconds(601)),
         )
 
-        val state = profile.toOverviewUiState("Other checks", history, emptySet(), now)
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            running = emptySet(),
+            now = now,
+            network = testNetwork(now),
+        )
 
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(AggregateStatus.UNAVAILABLE, state.groups.first { it.id == "Web" }.status)
         assertEquals(AggregateStatus.PARTIAL, state.groups.first { it.id == UNGROUPED_GROUP_ID }.status)
+    }
+
+    @Test
+    fun historyForTheCurrentNetworkIsShownInProfileAndGroup() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val grouped = profile.copy(groups = listOf(ProbeGroup("All", setOf(tcp.id, dns.id))))
+        val network = NetworkSnapshot(
+            id = NetworkId("test-network"),
+            capturedAt = now,
+            transports = setOf(NetworkTransport.WIFI),
+            ipFamilies = setOf(IpFamily.IPV4),
+            validation = NetworkValidation.VALIDATED,
+        )
+        val history = historyOf(
+            completed(tcp, ProbeOutcome.Matched, now),
+            completed(dns, ProbeOutcome.Matched, now),
+        )
+
+        val state = grouped.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = network,
+        )
+
+        assertEquals(AggregateStatus.AVAILABLE, state.aggregateStatus)
+        assertEquals(AggregateStatus.AVAILABLE, state.groups.single().status)
+        assertEquals(ProbeStatus.UP, state.probe(tcp.id)?.status)
+        assertEquals(ProbeStatus.UP, state.probe(dns.id)?.status)
+        assertEquals(OverviewFreshness.FRESH, state.freshness)
     }
 
     @Test
@@ -427,11 +530,10 @@ class ProfileOverviewTest {
         val history = mapOf(
             dns.key to ProbeHistoryState(
                 current = ProbeState(
-                    context = skipped.context,
+                    context = ProbeContext(dns.key, network.id),
                     status = ProbeStatus.UNKNOWN,
                     lifecycle = ProbeLifecycle.IDLE,
                     freshness = ProbeFreshness.MISSING,
-                    lastSkipped = skipped,
                 ),
                 networklessSkipped = skipped,
             ),
@@ -450,6 +552,38 @@ class ProfileOverviewTest {
         assertEquals(ProbeFreshness.MISSING, item.freshness)
         assertEquals(OverviewFreshness.MISSING, state.freshness)
         assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+    }
+
+    @Test
+    fun historyFromANetworkIsNotShownWhileTheCurrentNetworkIsUnknown() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val completed = completed(tcp, ProbeOutcome.Matched, now)
+        val history = mapOf(
+            tcp.key to ProbeHistoryState(
+                current = ProbeState(
+                    context = completed.context,
+                    status = ProbeStatus.UP,
+                    lifecycle = ProbeLifecycle.IDLE,
+                    freshness = ProbeFreshness.FRESH,
+                    lastCompleted = completed,
+                ),
+                networklessSkipped = null,
+            ),
+        )
+
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            history = history,
+            now = now,
+            network = null,
+        )
+
+        val item = requireNotNull(state.probe(tcp.id))
+        assertEquals(ProbeStatus.UNKNOWN, item.status)
+        assertNull(item.lastCompleted)
+        assertEquals(ProbeFreshness.MISSING, item.freshness)
+        assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
+        assertEquals(OverviewFreshness.MISSING, state.freshness)
     }
 
     @Test
@@ -490,6 +624,14 @@ class ProfileOverviewTest {
         assertEquals(OverviewFreshness.MISSING, state.freshness)
         assertEquals(AggregateStatus.UNKNOWN, state.aggregateStatus)
     }
+
+    private fun testNetwork(now: Instant) = NetworkSnapshot(
+        id = NetworkId("test-network"),
+        capturedAt = now,
+        transports = setOf(NetworkTransport.WIFI),
+        ipFamilies = setOf(IpFamily.IPV4),
+        validation = NetworkValidation.VALIDATED,
+    )
 
     private fun historyOf(vararg results: ProbeResult) = results.associate { result ->
         val completed = result as? ProbeResult.Completed

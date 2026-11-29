@@ -38,10 +38,13 @@ fun ConfirmedAggregateStatus.confirm(
 ): ConfirmedAggregateStatus = if (running) this else ConfirmedAggregateStatus(candidate)
 
 /**
- * Keeps the confirmed status across configuration changes and process recreation.
+ * Keeps the confirmed status across configuration changes, and across process recreation while
+ * the execution layer still reports the run as in flight.
  *
- * Without a saveable holder a rotation during a manual run recreates the composition with the live
- * (unconfirmed) candidate and the root theme flashes to a transient status.
+ * Rotation during a manual run recreates the composition; without a saveable holder it would
+ * initialize with the live (unconfirmed) candidate and the root theme would flash to a transient
+ * status. Process recreation after the execution scope is gone has no in-flight state to restore,
+ * so the caller must supply the authoritative history/running state before confirming a downgrade.
  */
 val ConfirmedAggregateStatusSaver: Saver<ConfirmedAggregateStatus, String> = Saver(
     save = { status -> status.value.name },
