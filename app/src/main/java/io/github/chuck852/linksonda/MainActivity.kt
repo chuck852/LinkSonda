@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             val profiles = remember(storedProfiles) { storedProfiles.map { it.definition } }
             val updaterState by application.updater.state.collectAsState()
             val executionState by executionViewModel.state.collectAsState()
+            val activeNetworkContext by application.activeNetworkContext.collectAsState()
             val statusNetwork by application.statusNetwork.collectAsState()
             val profileStatus by application.profileStatus.collectAsState()
             val activeStoredProfile = remember(storedProfiles, settings.selectedProfileId) {
@@ -173,6 +174,8 @@ class MainActivity : ComponentActivity() {
                 settings = settings,
                 profiles = profiles,
                 executionState = executionState,
+                currentNetwork = activeNetworkContext.snapshot,
+                networkKnownOffline = activeNetworkContext.knownOffline,
                 executionHistory = executionHistory,
                 profileStatus = currentStatus,
                 recentHistory = recentHistory,

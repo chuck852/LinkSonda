@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * The live default-network session is tracked separately from the persisted history key.
  */
 internal class AndroidNetworkSnapshotProvider(
-    context: Context,
+    private val context: Context,
     private val clock: Clock = Clock.systemUTC(),
 ) : NetworkSnapshotProvider {
     private data class CallbackNetwork(
@@ -36,13 +36,19 @@ internal class AndroidNetworkSnapshotProvider(
         val properties: LinkProperties? = null,
     )
 
+    private data class DefaultNetwork(val network: Network?)
+
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val lock = Any()
-    private var callbackNetwork: CallbackNetwork? = null
-    private var observedDefault = activeNetwork()
+    private val initialDefault = readDefaultNetwork()
+    private var observedDefault = initialDefault?.network
+    private var callbackNetwork = observedDefault?.let { CallbackNetwork(it) }
     private var observedFingerprint: NetworkId? = null
     private var generation = 0L
     private val mutableCurrent = MutableStateFlow<NetworkSnapshot?>(null)
+    private val mutableActiveContext = MutableStateFlow(
+        ActiveNetworkContext(knownOffline = initialDefault != null && observedDefault == null),
+    )
     private val mutableStatusSession = MutableStateFlow<StatusNetworkSession?>(null)
     private val preferences = context.getSharedPreferences("status-network-session", Context.MODE_PRIVATE)
     private val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -50,6 +56,7 @@ internal class AndroidNetworkSnapshotProvider(
     private var statusId: String? = preferences.getString("session", null)
 
     override val current: StateFlow<NetworkSnapshot?> = mutableCurrent.asStateFlow()
+    val activeContext: StateFlow<ActiveNetworkContext> = mutableActiveContext.asStateFlow()
     val statusSession: StateFlow<StatusNetworkSession?> = mutableStatusSession.asStateFlow()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -70,7 +77,7 @@ internal class AndroidNetworkSnapshotProvider(
                 callbackNetwork = null
                 if (observedDefault == network) {
                     observeDefault(null)
-                    clearSnapshot()
+                    clearSnapshot(knownOffline = true)
                 }
             }
         }
@@ -88,7 +95,7 @@ internal class AndroidNetworkSnapshotProvider(
     }
 
     init {
-        if (observedDefault == null && statusId != null) forgetStatusSession()
+        if (mutableActiveContext.value.knownOffline && statusId != null) forgetStatusSession()
         try {
             connectivity?.registerDefaultNetworkCallback(callback)
         } catch (_: SecurityException) {
@@ -99,22 +106,29 @@ internal class AndroidNetworkSnapshotProvider(
     override suspend fun capture(): NetworkSnapshot? = captureSession()?.snapshot
 
     fun captureSession(): ProbeNetworkSession? = synchronized(lock) {
-        val network = activeNetwork()
+        val active = readDefaultNetwork()
+        val network = active?.network
         if (network == null) {
-            observeDefault(null)
-            clearSnapshot()
+            if (active != null) observeDefault(null)
+            clearSnapshot(knownOffline = active != null)
             return null
         }
         val manager = connectivity ?: return null
         val snapshot = try {
             snapshot(manager.getNetworkCapabilities(network), manager.getLinkProperties(network))
+                ?: mutableCurrent.value?.takeIf { observedDefault == network }
                 ?: callbackNetwork?.takeIf { it.network == network }?.let {
                     snapshot(it.capabilities, it.properties)
                 }
         } catch (_: SecurityException) {
             null
         }
-        if (activeNetwork() != network) return null
+        val confirmed = readDefaultNetwork()
+        if (confirmed?.network != network) {
+            if (confirmed != null) observeDefault(confirmed.network)
+            clearSnapshot(knownOffline = confirmed != null && confirmed.network == null)
+            return null
+        }
         observeDefault(network)
         publishSnapshot(network, snapshot)
         if (snapshot == null) return null
@@ -122,13 +136,13 @@ internal class AndroidNetworkSnapshotProvider(
         val startGeneration = generation
         ProbeNetworkSession(snapshot, mutableStatusSession.value?.id) {
             synchronized(lock) {
-                generation == startGeneration && activeNetwork() == network
+                generation == startGeneration && readDefaultNetwork()?.network == network
             }
         }
     }
 
-    private fun activeNetwork(): Network? = try {
-        connectivity?.activeNetwork
+    private fun readDefaultNetwork(): DefaultNetwork? = try {
+        connectivity?.let { DefaultNetwork(it.activeNetwork) }
     } catch (_: SecurityException) {
         null
     }
@@ -154,7 +168,6 @@ internal class AndroidNetworkSnapshotProvider(
             }
             observedFingerprint = snapshot.id
         }
-        mutableCurrent.value = snapshot
         mutableStatusSession.value = snapshot?.let {
             val identity = "$bootCount:${network.networkHandle}:${it.id.value}"
             if (statusId == null || sessionIdentity != identity) {
@@ -168,11 +181,14 @@ internal class AndroidNetworkSnapshotProvider(
             }
             StatusNetworkSession(requireNotNull(statusId), it.id)
         }
+        mutableCurrent.value = snapshot
+        mutableActiveContext.value = ActiveNetworkContext(snapshot)
     }
 
-    private fun clearSnapshot() {
-        mutableCurrent.value = null
+    private fun clearSnapshot(knownOffline: Boolean = false) {
         mutableStatusSession.value = null
+        mutableCurrent.value = null
+        mutableActiveContext.value = ActiveNetworkContext(knownOffline = knownOffline)
     }
 
     private fun forgetStatusSession() {
@@ -189,7 +205,11 @@ internal class AndroidNetworkSnapshotProvider(
         synchronized(lock) {
             val previous = callbackNetwork?.takeIf { it.network == network } ?: return
             val next = update(previous)
+            // A repeated callback describes the same callback state. Republishing it could
+            // undo a fresh synchronous capture that observed a newer value on this handle.
+            if (next == previous) return
             callbackNetwork = next
+            if (network != observedDefault) return
             val snapshot = snapshot(next.capabilities, next.properties) ?: return
             publishSnapshot(network, snapshot)
         }
@@ -212,11 +232,18 @@ internal class AndroidNetworkSnapshotProvider(
             transports = transports,
             ipFamilies = properties.toIpFamilies(),
             validation = capabilities.toValidation(),
+            metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            cellular = cellularDetails(context, capabilities),
         )
     }
 }
 
 internal data class StatusNetworkSession(val id: String, val networkId: NetworkId)
+
+internal data class ActiveNetworkContext(
+    val snapshot: NetworkSnapshot? = null,
+    val knownOffline: Boolean = false,
+)
 
 private fun NetworkCapabilities.toTransports(): Set<NetworkTransport> = networkTransports(
     wifi = hasTransport(NetworkCapabilities.TRANSPORT_WIFI),

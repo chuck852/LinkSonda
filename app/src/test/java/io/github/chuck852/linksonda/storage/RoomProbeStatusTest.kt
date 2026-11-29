@@ -245,6 +245,26 @@ class RoomProbeStatusTest {
     }
 
     @Test
+    fun historicalNetworkFactsStayAttachedToTheResultWhenTheLatestSnapshotChanges() = runBlocking {
+        profiles.saveProfile(profile)
+        val run = currentRun()
+        val initial = network.copy(metered = false)
+        val later = network.copy(
+            capturedAt = start.plusSeconds(1),
+            metered = true,
+            validation = io.github.chuck852.linksonda.domain.NetworkValidation.UNVALIDATED,
+        )
+        val first = match(0).copy(networkAtRun = null)
+        val second = match(1).copy(networkAtRun = null)
+        results.saveRun(ProbeExecutionOutcome(first, initial, SESSION), run) { SESSION }
+        results.saveRun(ProbeExecutionOutcome(second, later, SESSION), run) { SESSION }
+
+        val historical = results.observeResults(first.context).first()
+        assertEquals(listOf(later, initial), historical.map { it.networkAtRun })
+        assertEquals(listOf(second.recordedAt, first.recordedAt), historical.map { it.recordedAt })
+    }
+
+    @Test
     fun versionTwoMigrationPreservesDisabledMembershipAndRawHistory() = runBlocking {
         val name = "probe-status-v2-migration.db"
         context.deleteDatabase(name)
@@ -253,7 +273,7 @@ class RoomProbeStatusTest {
             preset = profile.preset.copy(probes = listOf(tcp)),
             groups = emptyList(),
         )
-        val legacyResult = failure(0)
+        val legacyResult = failure(0).copy(networkAtRun = null)
         try {
             context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { legacy ->
                 createVersionTwoSchema(legacy)
@@ -310,7 +330,7 @@ class RoomProbeStatusTest {
     ) = saveRun(ProbeExecutionOutcome(result, network, session), run) { activeSession }
 
     private fun match(second: Long, config: ProbeConfig = tcp) =
-        StorageFixtures.completed(config, start.plusSeconds(second))
+        StorageFixtures.completed(config, start.plusSeconds(second)).copy(networkAtRun = network)
 
     private fun failure(
         second: Long,
@@ -379,7 +399,7 @@ class RoomProbeStatusTest {
         )
         db.execSQL(
             "INSERT INTO probe_results (probe_id, revision, network_id, recorded_at, result) VALUES (?, ?, ?, ?, ?)",
-            arrayOf<Any?>(tcp.id.value, tcp.revision.value, network.id.value, result.recordedAt.toEpochMilli(), converters.resultToString(result)),
+            arrayOf<Any?>(tcp.id.value, tcp.revision.value, network.id.value, result.recordedAt.toEpochMilli(), JSONObject(converters.resultToString(result)).apply { remove("networkAtRun") }.toString()),
         )
     }
 

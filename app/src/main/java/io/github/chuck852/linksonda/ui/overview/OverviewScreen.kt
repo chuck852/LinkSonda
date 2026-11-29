@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.AggregateStatus
+import io.github.chuck852.linksonda.domain.CellularTechnology
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeLifecycle
@@ -74,6 +75,9 @@ fun OverviewScreen(
         }
 
         item { ProfileResultsCard(state) }
+        if (!state.isDemo) {
+            item { CurrentNetworkCard(state.network) }
+        }
         item { ProfileCard(state.activeProfile, onOpenProfiles) }
 
         item { SectionHeader(stringResource(R.string.overview_groups_title)) }
@@ -159,10 +163,31 @@ private fun ProfileResultsCard(state: OverviewUiState) {
                 label = stringResource(R.string.overview_monitoring_label),
                 value = stringResource(state.monitoring.label()),
             )
-            LabeledValue(
-                label = stringResource(R.string.overview_network_label),
-                value = networkText(state.network),
-            )
+            if (state.isDemo) {
+                LabeledValue(
+                    label = stringResource(R.string.overview_network_label),
+                    value = networkText(state.network),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrentNetworkCard(network: NetworkUiSummary) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(LinkSondaSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        ) {
+            SectionHeader(stringResource(R.string.network_context_current))
+            NetworkContextValues(network)
         }
     }
 }
@@ -410,18 +435,57 @@ private fun freshnessText(state: OverviewUiState): String {
 
 @Composable
 internal fun networkText(network: NetworkUiSummary): String {
-    if (!network.contextKnown) {
-        return stringResource(R.string.overview_network_unknown)
-    }
-    if (network.transports.isEmpty()) {
-        return stringResource(R.string.overview_network_none)
-    }
+    if (network.knownOffline) return stringResource(R.string.overview_network_none)
+    if (!network.contextKnown) return stringResource(R.string.overview_network_unknown)
     val parts = mutableListOf<String>()
     for (transport in network.transports.sortedBy { it.ordinal }) {
         parts += stringResource(transport.label())
     }
+    if (parts.isEmpty()) parts += stringResource(R.string.network_context_transport_unknown)
     parts += stringResource(network.validation.label())
     return parts.joinToString(" · ")
+}
+
+@Composable
+internal fun NetworkContextValues(network: NetworkUiSummary) {
+    Text(networkText(network), style = MaterialTheme.typography.bodyMedium)
+    if (!network.contextKnown || network.knownOffline) return
+
+    val unknown = stringResource(R.string.network_context_unknown)
+    val families = mutableListOf<String>()
+    for (family in network.ipFamilies.sortedBy { it.ordinal }) {
+        families += stringResource(family.label())
+    }
+    LabeledValue(
+        label = stringResource(R.string.network_context_ip_families),
+        value = families.joinToString(" · ").ifEmpty { unknown },
+    )
+    LabeledValue(
+        label = stringResource(R.string.network_context_vpn),
+        value = when (network.vpn) {
+            true -> stringResource(R.string.network_context_vpn_active)
+            false -> stringResource(R.string.network_context_vpn_inactive)
+            null -> unknown
+        },
+    )
+    LabeledValue(
+        label = stringResource(R.string.network_context_metering),
+        value = when (network.metered) {
+            true -> stringResource(R.string.network_context_metered)
+            false -> stringResource(R.string.network_context_unmetered)
+            null -> unknown
+        },
+    )
+    if (NetworkTransport.CELLULAR in network.transports) {
+        LabeledValue(
+            label = stringResource(R.string.network_context_operator),
+            value = network.cellular?.operator?.takeIf { it.isNotBlank() } ?: unknown,
+        )
+        LabeledValue(
+            label = stringResource(R.string.network_context_technology),
+            value = network.cellular?.technology?.let { stringResource(it.label()) } ?: unknown,
+        )
+    }
 }
 
 private fun OverviewMonitoring.label(): Int = when (this) {
@@ -443,4 +507,17 @@ private fun NetworkValidation.label(): Int = when (this) {
     NetworkValidation.CAPTIVE_PORTAL -> R.string.network_validation_captive_portal
     NetworkValidation.UNVALIDATED -> R.string.network_validation_unvalidated
     NetworkValidation.UNKNOWN -> R.string.network_validation_unknown
+}
+
+private fun CellularTechnology.label(): Int = when (this) {
+    CellularTechnology.GSM -> R.string.network_context_gsm
+    CellularTechnology.GPRS -> R.string.network_context_gprs
+    CellularTechnology.EDGE -> R.string.network_context_edge
+    CellularTechnology.UMTS -> R.string.network_context_umts
+    CellularTechnology.HSPA -> R.string.network_context_hspa
+    CellularTechnology.CDMA -> R.string.network_context_cdma
+    CellularTechnology.EVDO -> R.string.network_context_evdo
+    CellularTechnology.LTE -> R.string.network_context_lte
+    CellularTechnology.NR -> R.string.network_context_nr
+    CellularTechnology.OTHER -> R.string.network_context_other_technology
 }

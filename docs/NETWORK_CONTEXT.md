@@ -1,0 +1,20 @@
+# Default network context
+
+The app observes its default Android network using `ConnectivityManager.registerDefaultNetworkCallback` and reads capabilities and link properties from the callback payloads. When the app starts a run, the same provider verifies the current default and captures its snapshot. The provider uses `ACCESS_NETWORK_STATE` and receives no location-sensitive callback data. [Android network state guide](https://developer.android.com/develop/connectivity/network-ops/reading-network-state) · [Callback contract](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback)
+
+| Field | Source and interpretation |
+| --- | --- |
+| Transport and VPN | Android's transport flags for the app's default network. A VPN may report underlying transports too. |
+| Assigned IP families | Addresses in `LinkProperties`. An assigned family describes the link. The connected family in an individual probe is a separate measurement. |
+| Android validation | Android's validated, captive portal and Internet capability flags. An unavailable validation state appears as Unknown. |
+| Metering | `NET_CAPABILITY_NOT_METERED` on the observed capabilities. This describes Android's classification at capture time. |
+| Operator | The registered operator name from a subscription-pinned `TelephonyManager`, when the direct cellular bearer exposes a usable `TelephonyNetworkSpecifier` on API 30 or newer. |
+| Mobile technology | `TelephonyManager.getDataNetworkType()` for that subscription, using the normal `READ_BASIC_PHONE_STATE` permission on API 33 or newer. NR is displayed as 5G when returned as the actual data radio type. |
+
+If the subscription cannot be tied to the observed network, the operator and mobile technology remain Unknown. Older versions, unsupported radio hardware, denied or unavailable data and missing fields are handled independently. `getSubscriptionIds()` is redacted for apps without `NETWORK_FACTORY`. `TelephonyDisplayInfo` overrides describe display branding. The app does not use overrides, link speeds, interface names or the default SIM to label a bearer as 5G. [NetworkCapabilities](https://developer.android.com/reference/android/net/NetworkCapabilities) · [TelephonyNetworkSpecifier](https://developer.android.com/reference/android/net/TelephonyNetworkSpecifier) · [TelephonyManager](https://developer.android.com/reference/android/telephony/TelephonyManager) · [TelephonyDisplayInfo](https://developer.android.com/reference/android/telephony/TelephonyDisplayInfo) · [Permission reference](https://developer.android.com/reference/android/Manifest.permission#READ_BASIC_PHONE_STATE)
+
+Overview distinguishes an unavailable snapshot from a known absence of an app default network. New runs keep an immutable snapshot alongside the result and keep the original network if the default changes in flight. Earlier records can still show their original network key and measured protocol facts. Snapshot fields missing from those records appear Unknown. The snapshot references local status and avoids raw addresses, interface names, SSIDs and subscription identifiers in result history.
+
+The existing session changes on an observed default handle or fingerprint change, including equal fingerprints on different handles. Within the same boot the app can recover the session after process restart when the default handle and fingerprint still match. A switch away and back to the very same handle while the process is stopped is outside the observations available from Android. A callback from a previous handle does not update the current snapshot. An operation finishing after a detected departure keeps its original context, and its result cannot confirm the new session.
+
+Network callbacks only update context. A future scheduler can observe the provider's current session in #27 and apply target admission, budgets and cooldowns. Probe sockets keep the ordinary Android default route, including an active VPN. OEM/device radio and VPN behaviour still requires physical acceptance.

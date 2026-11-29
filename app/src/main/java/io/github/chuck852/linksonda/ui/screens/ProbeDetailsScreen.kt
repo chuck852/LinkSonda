@@ -44,6 +44,9 @@ import io.github.chuck852.linksonda.ui.checks.label
 import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
+import io.github.chuck852.linksonda.ui.overview.NetworkContextValues
+import io.github.chuck852.linksonda.ui.overview.networkText
+import io.github.chuck852.linksonda.ui.overview.networkUiSummary
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.ProbeLifecycleBadge
 
@@ -346,6 +349,7 @@ private fun ResultCard(item: ProbeListItem) {
                 restricted?.retryAt?.let {
                     DetailValue(R.string.result_retry_label, it.display())
                 }
+                RecordedNetworkContext(completed)
             }
             if (skipped != null) {
                 Text(
@@ -356,6 +360,7 @@ private fun ResultCard(item: ProbeListItem) {
                 skipped.nextAllowedAt?.let {
                     DetailValue(R.string.result_next_allowed_label, it.display())
                 }
+                RecordedNetworkContext(skipped)
             }
             if (completed == null && skipped == null) {
                 Text(
@@ -365,6 +370,22 @@ private fun ResultCard(item: ProbeListItem) {
             }
         }
     }
+}
+
+@Composable
+private fun RecordedNetworkContext(result: ProbeResult) {
+    val snapshot = result.networkAtRun
+    Text(
+        text = stringResource(R.string.network_context_at_run),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    result.context.networkId?.let {
+        DetailValue(R.string.network_context_local_id, it.value, monospace = true)
+    }
+    snapshot?.let {
+        DetailValue(R.string.network_context_captured_at, it.capturedAt.display())
+    }
+    NetworkContextValues(networkUiSummary(snapshot))
 }
 
 @Composable
@@ -554,6 +575,14 @@ private fun HistoryCard(history: List<ProbeResult>) {
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
+                        Text(
+                            text = stringResource(
+                                R.string.network_context_history_summary,
+                                networkText(networkUiSummary(result.networkAtRun)),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

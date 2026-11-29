@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="network_context_current">Current default network</string>
+    <string name="network_context_at_run">Network at the time of the check</string>
+    <string name="network_context_history_summary">Network at the time of the check: %1$s</string>
+    <string name="network_context_local_id">Local network ID</string>
+    <string name="network_context_captured_at">Network context captured</string>
+    <string name="network_context_unknown">Unknown</string>
+    <string name="network_context_transport_unknown">Transport unknown</string>
+    <string name="network_context_ip_families">Assigned IP address families</string>
+    <string name="network_context_vpn">VPN</string>
+    <string name="network_context_vpn_active">Active</string>
+    <string name="network_context_vpn_inactive">Inactive</string>
+    <string name="network_context_metering">Data metering</string>
+    <string name="network_context_metered">Metered</string>
+    <string name="network_context_unmetered">Unmetered</string>
+    <string name="network_context_operator">Mobile operator</string>
+    <string name="network_context_technology">Mobile data technology</string>
+    <string name="network_context_gsm">GSM</string>
+    <string name="network_context_gprs">GPRS</string>
+    <string name="network_context_edge">EDGE</string>
+    <string name="network_context_umts">UMTS</string>
+    <string name="network_context_hspa">HSPA</string>
+    <string name="network_context_cdma">CDMA</string>
+    <string name="network_context_evdo">EV-DO</string>
+    <string name="network_context_lte">LTE</string>
+    <string name="network_context_nr">5G (NR)</string>
+    <string name="network_context_other_technology">Other technology</string>
+</resources>

@@ -29,9 +29,9 @@ internal fun networkValidation(
 }
 
 /**
- * Stable local identity for the same network across process restarts. Android network handles are
- * only valid inside one process, so the id is derived from the interface, transports, gateways and
- * DNS servers. Only the digest is persisted; no SSID, address or DNS name is stored.
+ * Stable local history key derived from the interface, transports, gateways and DNS servers.
+ * A session also checks Android's default handle and boot count. Only the digest of this
+ * fingerprint is persisted. Raw interface names, addresses and DNS servers are omitted.
  */
 internal fun networkIdFor(
     interfaceName: String?,
