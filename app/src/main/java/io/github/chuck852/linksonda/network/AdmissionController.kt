@@ -25,6 +25,8 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * The single app-scoped admission gate. It is keyed only by admission group, endpoint and the
@@ -70,21 +72,27 @@ class AdmissionController(
         initial: ProbeExecutionTarget,
         mode: ProbeMode,
         attempt: ProbeAttempt,
+        firstGroupAttempt: (String) -> Boolean,
     ): AdmissionDecision {
         val identity = resolveIdentity(attempt)
             ?: return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
         approvalDenial(identity, attempt.protocol, attempt.targetKey, mode)?.let { return it }
+        val checkGroupInterval = firstGroupAttempt(groupAdmissionScope(identity.admissionGroup))
+        val context = currentCoroutineContext()
         return try {
             store.update { snapshot ->
+                context.ensureActive()
                 if (snapshot.corrupted) {
                     AdmissionUpdate(snapshot, AdmissionDecision.Denied(SkipReason.NOT_ALLOWED))
                 } else {
                     val now = clock.instant()
                     val denied = cooldownDenial(identity, snapshot, now)
-                        ?: quotaDenial(identity, snapshot, now)
+                        ?: quotaDenial(identity, snapshot, now, checkGroupInterval)
                     if (denied != null) {
                         AdmissionUpdate(snapshot, denied)
                     } else {
+                        // Never commit a grant for a run that was already cancelled.
+                        context.ensureActive()
                         val granted = snapshot
                             .pruned(policy, now)
                             .withGrant(scopesFor(identity), now, UUID.randomUUID().toString())
@@ -134,8 +142,8 @@ class AdmissionController(
         val resolved = try {
             policyIndex.resolve(attempt)
         } catch (e: Exception) {
-            logger.log(Level.WARNING, "Endpoint policy lookup failed; using user policy", e)
-            null
+            logger.log(Level.WARNING, "Endpoint policy lookup failed; denying probe", e)
+            return null
         }
         return resolved ?: userIdentity(attempt)
     }
@@ -224,14 +232,20 @@ class AdmissionController(
         identity: ProbeEndpointIdentity,
         snapshot: AdmissionSnapshot,
         now: Instant,
+        checkGroupInterval: Boolean,
     ): AdmissionDecision.Denied? {
         val limits = policy.limitsFor(identity)
         val group = groupAdmissionScope(identity.admissionGroup)
         val endpoint = endpointAdmissionScope(identity.endpointKey)
         val windowStart = now - policy.window
-        snapshot.grantTimes(group, windowStart).maxOrNull()?.let { last ->
-            val next = last + limits.groupMinimumInterval
-            if (now < next) return AdmissionDecision.Denied(SkipReason.COOLDOWN, next)
+        // system-dns is a shared resolver service, not a probed resource group. Its attempts are
+        // still counted against the group/global budgets, but the 300 s resource interval must not
+        // throttle the bootstrap of every subsequent hostname probe.
+        if (checkGroupInterval && identity.admissionGroup != SYSTEM_DNS) {
+            snapshot.grantTimes(group, windowStart).maxOrNull()?.let { last ->
+                val next = last + limits.groupMinimumInterval
+                if (now < next) return AdmissionDecision.Denied(SkipReason.COOLDOWN, next)
+            }
         }
         if (snapshot.count(group, windowStart) >= limits.groupDailyLimit) {
             return AdmissionDecision.Denied(
@@ -253,6 +267,9 @@ class AdmissionController(
         limits: EffectiveAdmissionLimits,
         now: Instant,
     ): AdmissionDecision.Denied? {
+        // Every authorized hop consumes the global bucket. This is the hard per-install ceiling
+        // from PROBE_POLICY: a run that needs more outbound attempts is skipped with BUDGET rather
+        // than allowed to exceed the ceiling, even mid-run.
         val minuteStart = now - 60.seconds
         if (snapshot.count(GLOBAL_ADMISSION_SCOPE, minuteStart) >= limits.globalPerMinute) {
             return AdmissionDecision.Denied(
@@ -289,15 +306,16 @@ class AdmissionController(
         retryAt: Instant?,
         now: Instant,
     ): Instant {
-        val minimum = now + MINIMUM_RESTRICTION_COOLDOWN
-        if (retryAt != null) return maxOf(retryAt, minimum)
         val base = when (reason) {
             RestrictionReason.RATE_LIMITED -> RATE_LIMITED_BACKOFF
             RestrictionReason.ACCESS_DENIED -> ACCESS_DENIED_BACKOFF
             RestrictionReason.CHALLENGE -> CHALLENGE_BACKOFF
         }
         val jitterCeiling = maxOf(1L, base.inWholeSeconds / 10 + 1)
-        return now + base + random.nextLong(jitterCeiling).seconds
+        val backoff = now + base + random.nextLong(jitterCeiling).seconds
+        val floor = now + MINIMUM_RESTRICTION_COOLDOWN
+        // A server header may extend a policy backoff, never shorten it below the reason minimum.
+        return listOfNotNull(retryAt, floor, backoff).max()
     }
 
     private class ScopedAdmission(
@@ -305,8 +323,24 @@ class AdmissionController(
         private val initial: ProbeExecutionTarget,
         private val mode: ProbeMode,
     ) : ProbeAdmission {
-        override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision =
-            controller.authorizeAttempt(initial, mode, attempt)
+        /** Atomically records the first attempt of each group claimed by this run. */
+        private val claimedGroups = ConcurrentHashMap.newKeySet<String>()
+
+        override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision {
+            var claim: String? = null
+            val decision = controller.authorizeAttempt(initial, mode, attempt) { group ->
+                if (claimedGroups.add(group)) {
+                    claim = group
+                    true
+                } else {
+                    false
+                }
+            }
+            if (decision is AdmissionDecision.Denied) {
+                claim?.let(claimedGroups::remove)
+            }
+            return decision
+        }
 
         override suspend fun reportRestriction(
             attempt: ProbeAttempt,

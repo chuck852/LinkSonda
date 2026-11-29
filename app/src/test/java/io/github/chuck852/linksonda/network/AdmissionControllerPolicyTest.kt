@@ -6,6 +6,7 @@ import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointLimits
+import io.github.chuck852.linksonda.domain.ProbeEndpointPolicyIndex
 import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeProtocol
@@ -26,6 +27,9 @@ class AdmissionControllerPolicyTest {
 
     private fun store(name: String = "admission.json"): FileAdmissionStore =
         FileAdmissionStore(File(temporary.newFolder(), name))
+
+    private fun file(name: String = "admission.json"): File =
+        File(temporary.newFolder(), name)
 
     private fun controller(
         identity: MapPolicyIndex,
@@ -338,6 +342,145 @@ class AdmissionControllerPolicyTest {
         assertEquals(
             AdmissionDecision.Allowed,
             controller.scoped(systemTarget, ProbeMode.MANUAL).authorize(systemAttempt),
+        )
+    }
+
+    @Test
+    fun multiHopRunChecksTheGroupIntervalOnlyForItsFirstClaim() = runBlocking {
+        val identity = testIdentity("multi.example")
+        val index = MapPolicyIndex(mapOf(identity.endpointKey to identity))
+        val controller = AdmissionController(store(), index, AdmissionPolicy())
+        val target = testTarget(identity)
+        val primary = testAttempt("multi.example")
+        val bootstrap = testAttempt(
+            "multi.example",
+            protocol = ProbeProtocol.DNS_SYSTEM,
+            targetKey = "DNS_SYSTEM:multi.example/1",
+            role = ProbeAttemptRole.DNS_BOOTSTRAP,
+            infrastructureKey = "system-dns",
+        )
+        val transport = testAttempt(
+            "multi.example",
+            role = ProbeAttemptRole.TRANSPORT,
+        )
+
+        val run = controller.scoped(target, ProbeMode.MANUAL)
+        assertEquals(AdmissionDecision.Allowed, run.authorize(primary))
+        assertEquals(AdmissionDecision.Allowed, run.authorize(bootstrap))
+        assertEquals(AdmissionDecision.Allowed, run.authorize(transport))
+
+        val secondRun = controller.scoped(target, ProbeMode.MANUAL)
+        assertDenied("second run", SkipReason.COOLDOWN, secondRun.authorize(primary))
+    }
+
+    @Test
+    fun aDeniedHopDoesNotReleaseTheGroupsFirstClaim() = runBlocking {
+        val limits = ProbeEndpointLimits(groupDailyLimit = 100, endpointDailyLimit = 1)
+        val first = testIdentity("claim-a.example", group = "claim-group", limits = limits)
+        val second = testIdentity("claim-b.example", group = "claim-group", limits = limits)
+        val controller = AdmissionController(
+            FileAdmissionStore(file()),
+            MapPolicyIndex(mapOf(first.endpointKey to first, second.endpointKey to second)),
+            AdmissionPolicy(),
+        )
+        val admission = controller.scoped(testTarget(first), ProbeMode.MANUAL)
+
+        assertEquals(
+            AdmissionDecision.Allowed,
+            admission.authorize(testAttempt(first.endpointKey)),
+        )
+        assertDenied(
+            "endpoint budget",
+            SkipReason.BUDGET,
+            admission.authorize(testAttempt(first.endpointKey)),
+        )
+        // The denied second hop must not drop the first hop's group claim; otherwise this fresh
+        // endpoint in the same group would be rejected by the 300 s interval instead of allowed.
+        assertEquals(
+            AdmissionDecision.Allowed,
+            admission.authorize(testAttempt(second.endpointKey)),
+        )
+    }
+
+    @Test
+    fun systemDnsBootstrapDoesNotInheritTheResourceGroupInterval() = runBlocking {
+        val store = store()
+        val controller = AdmissionController(
+            store,
+            MapPolicyIndex(emptyMap()),
+            AdmissionPolicy(),
+        )
+        val firstTarget = testTarget(testIdentity("first.example"))
+        val secondTarget = testTarget(testIdentity("second.example"))
+        val first = ProbeAttempt(
+            targetKey = "DNS_SYSTEM:first.example/1",
+            protocol = ProbeProtocol.DNS_SYSTEM,
+            role = ProbeAttemptRole.DNS_BOOTSTRAP,
+            endpointKey = "first.example",
+            infrastructureKey = "system-dns",
+        )
+        val second = first.copy(
+            targetKey = "DNS_SYSTEM:second.example/1",
+            endpointKey = "second.example",
+        )
+
+        assertEquals(
+            AdmissionDecision.Allowed,
+            controller.scoped(firstTarget, ProbeMode.MANUAL).authorize(first),
+        )
+        assertEquals(
+            AdmissionDecision.Allowed,
+            controller.scoped(secondTarget, ProbeMode.MANUAL).authorize(second),
+        )
+        assertEquals(
+            2,
+            store.snapshot().count(groupAdmissionScope("system-dns"), Instant.MIN),
+        )
+    }
+
+    @Test
+    fun policyIndexFailureIsFailClosed() = runBlocking {
+        val identity = testIdentity("throwing-index.example")
+        val target = testTarget(identity)
+        val throwing = ProbeEndpointPolicyIndex {
+            throw IllegalStateException("controlled policy-index failure")
+        }
+        val controller = AdmissionController(store(), throwing, permissivePolicy())
+
+        assertEquals(
+            AdmissionDecision.Allowed,
+            controller.authorizeExecution(target, ProbeMode.MANUAL),
+        )
+        assertDenied(
+            "throwing index",
+            SkipReason.NOT_ALLOWED,
+            controller.scoped(target, ProbeMode.MANUAL)
+                .authorize(testAttempt(identity.endpointKey)),
+        )
+    }
+
+    @Test
+    fun knownCatalogTargetWithAnUnknownHostIsFailClosed() = runBlocking {
+        val source = BuiltInCatalogExecutionSource
+        val catalogTarget = requireNotNull(source.target("google-public-dns-dot"))
+        val initial = ProbeExecutionTarget(
+            catalogTarget.identity,
+            ProbeProtocol.DOT,
+            catalogTarget.targetKey,
+        )
+        val spoofed = ProbeAttempt(
+            targetKey = catalogTarget.targetKey,
+            protocol = ProbeProtocol.DOT,
+            role = ProbeAttemptRole.PRIMARY,
+            endpointKey = "unknown.example",
+            infrastructureKey = "unknown.example",
+        )
+        val controller = AdmissionController(store(), source, permissivePolicy())
+
+        assertDenied(
+            "catalog host mismatch",
+            SkipReason.NOT_ALLOWED,
+            controller.scoped(initial, ProbeMode.MANUAL).authorize(spoofed),
         )
     }
 

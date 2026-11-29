@@ -146,15 +146,23 @@ class SecureDnsProbeRunnerTest {
         LocalHttpServer(https = true) {
             HttpResponseSpec(status = 429, headers = mapOf("Retry-After" to "120"))
         }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(trustTestTls = true, clock = Clock.fixed(fixedNow, java.time.ZoneOffset.UTC)),
                 request = dohRequest(server.url("/dns-query")),
+                admission = admission,
             )
 
             assertEquals(
                 ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, fixedNow.plusSeconds(120)),
                 completed(result).outcome,
             )
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.RATE_LIMITED, restriction.reason)
+            assertEquals(fixedNow.plusSeconds(120), restriction.retryAt)
+            assertEquals(ProbeAttemptRole.PRIMARY, restriction.attempt.role)
+            assertEquals(ProbeProtocol.DOH, restriction.attempt.protocol)
+            assertEquals("127.0.0.1", restriction.attempt.infrastructureKey)
         }
     }
 
@@ -167,15 +175,20 @@ class SecureDnsProbeRunnerTest {
                 headers = mapOf("Retry-After" to "Sat, 28 Nov 2026 11:30:00 GMT"),
             )
         }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(trustTestTls = true, clock = Clock.fixed(fixedNow, java.time.ZoneOffset.UTC)),
                 request = dohRequest(server.url("/dns-query")),
+                admission = admission,
             )
 
             assertEquals(
                 ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, retryAt),
                 completed(result).outcome,
             )
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.RATE_LIMITED, restriction.reason)
+            assertEquals(retryAt, restriction.retryAt)
         }
     }
 
@@ -229,15 +242,21 @@ class SecureDnsProbeRunnerTest {
         LocalHttpServer(https = true) {
             HttpResponseSpec(status = 403)
         }.use { server ->
+            val admission = RecordingAdmission()
             val result = runProbe(
                 runner = runner(trustTestTls = true),
                 request = dohRequest(server.url("/dns-query")),
+                admission = admission,
             )
 
             assertEquals(
                 ProbeOutcome.Restricted(RestrictionReason.ACCESS_DENIED, null),
                 completed(result).outcome,
             )
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.ACCESS_DENIED, restriction.reason)
+            assertNull(restriction.retryAt)
+            assertEquals(ProbeProtocol.DOH, restriction.attempt.protocol)
         }
     }
 
@@ -1094,14 +1113,29 @@ class SecureDnsProbeRunnerTest {
         return skipped
     }
 
+    private data class RecordedRestriction(
+        val attempt: ProbeAttempt,
+        val reason: RestrictionReason,
+        val retryAt: Instant?,
+    )
+
     private class RecordingAdmission(
         private val decisions: List<AdmissionDecision> = listOf(AdmissionDecision.Allowed),
     ) : ProbeAdmission {
         val attempts = mutableListOf<ProbeAttempt>()
+        val restrictions = mutableListOf<RecordedRestriction>()
 
         override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision {
             attempts += attempt
             return decisions.getOrElse(attempts.lastIndex) { AdmissionDecision.Allowed }
+        }
+
+        override suspend fun reportRestriction(
+            attempt: ProbeAttempt,
+            reason: RestrictionReason,
+            retryAt: Instant?,
+        ) {
+            restrictions += RecordedRestriction(attempt, reason, retryAt)
         }
     }
 }

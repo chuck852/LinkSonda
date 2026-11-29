@@ -1,12 +1,15 @@
 package io.github.chuck852.linksonda.catalog
 
+import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
 import io.github.chuck852.linksonda.domain.ProbeEndpointLimits
 import io.github.chuck852.linksonda.domain.ProbeEndpointPolicyIndex
 import io.github.chuck852.linksonda.domain.ProbeProtocol
+import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.normalizeHost
+import java.net.URI
 
 internal const val SYSTEM_DNS = "system-dns"
 
@@ -39,6 +42,16 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
 
     internal val hostPolicies: Map<String, ProbeEndpointIdentity> by lazy { buildHostPolicies() }
 
+    private val catalogTargetKeys: Set<String> by lazy {
+        BuiltInCatalog.targets.mapTo(mutableSetOf(), CatalogTarget::targetKey)
+    }
+
+    private val knownAliasHosts: Set<String> by lazy {
+        catalogAliases.values.flatMapTo(mutableSetOf()) { hosts ->
+            hosts.mapNotNull(::normalizeHost)
+        }
+    }
+
     override fun policyFor(attempt: ProbeAttempt): ProbeEndpointIdentity? {
         val endpoint = normalizeHost(attempt.endpointKey)
         if (attempt.infrastructureKey == SYSTEM_DNS) {
@@ -53,7 +66,13 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
             -> infrastructure ?: endpoint
             else -> endpoint
         } ?: return null
-        return hostPolicies[host] ?: userIdentity(host, attempt)
+        hostPolicies[host]?.let { return it }
+        // A catalog target or alias with no matching policy entry is a consistency failure,
+        // never a user-owned manual endpoint. Throwing keeps the controller fail-closed.
+        check(host !in knownAliasHosts && attempt.targetKey !in catalogTargetKeys) {
+            "Catalog host $host has no policy entry for ${attempt.targetKey}"
+        }
+        return userIdentity(host, attempt)
     }
 
     private fun buildHostPolicies(): Map<String, ProbeEndpointIdentity> {
@@ -70,8 +89,15 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
             require(entries.all { it.approval == first.approval && it.limits == first.limits }) {
                 "Catalog group $group mixes approvals or limits"
             }
-            val protocols = entries.flatMap { it.identity.allowedProtocols }.toSet()
-            val targets = entries.flatMap { it.identity.allowedTargets }.toSet()
+            val protocols = entries.flatMapTo(mutableSetOf()) { it.identity.allowedProtocols }
+            val targets = entries.flatMapTo(mutableSetOf()) { it.identity.allowedTargets }
+            entries.forEach { entry ->
+                val request = entry.config?.request
+                if (request is ProbeRequest.DirectDns && request.transport == DnsTransport.UDP) {
+                    protocols += ProbeProtocol.DNS_TCP
+                    targets += probeTargetKey(request.copy(transport = DnsTransport.TCP))
+                }
+            }
             hosts.forEach { rawHost ->
                 val host = requireNotNull(normalizeHost(rawHost)) { "Catalog alias is not a host: $rawHost" }
                 require(host !in policies) { "Duplicate catalog host: $host" }
@@ -86,9 +112,23 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
                 )
             }
         }
+        val missingTargetHosts = BuiltInCatalog.targets
+            .mapNotNull { target -> normalizeHost(catalogTargetHost(target.address)) }
+            .filterNot(policies::containsKey)
+            .distinct()
+        require(missingTargetHosts.isEmpty()) {
+            "Catalog target hosts are missing from the policy map: $missingTargetHosts"
+        }
         return policies.toMap()
     }
 }
+
+private fun catalogTargetHost(address: String): String =
+    if (address.startsWith("http://") || address.startsWith("https://")) {
+        requireNotNull(URI(address).host) { "Catalog address has no host: $address" }
+    } else {
+        address.substringBeforeLast(':')
+    }
 
 private fun systemDnsIdentity(host: String, attempt: ProbeAttempt): ProbeEndpointIdentity =
     ProbeEndpointIdentity(

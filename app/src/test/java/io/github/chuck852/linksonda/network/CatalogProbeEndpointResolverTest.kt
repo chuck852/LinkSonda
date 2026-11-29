@@ -39,7 +39,7 @@ class CatalogProbeEndpointResolverTest {
         assertEquals(ProbeEndpointApproval.MANUAL_ONLY, endpoint.identity.approval)
         assertEquals(target.limits, endpoint.identity.limits)
         assertEquals(
-            setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DOT, ProbeProtocol.DOH),
+            setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP, ProbeProtocol.DOT, ProbeProtocol.DOH),
             endpoint.identity.allowedProtocols,
         )
         assertTrue(endpoint.targetKey in endpoint.identity.allowedTargets)
@@ -72,7 +72,10 @@ class CatalogProbeEndpointResolverTest {
         val endpoint = resolver.resolve(copy)
         assertEquals("yandex-dns", endpoint.identity.admissionGroup)
         assertEquals(ProbeEndpointApproval.MANUAL_ONLY, endpoint.identity.approval)
-        assertEquals(setOf(ProbeProtocol.DOT, ProbeProtocol.DOH, ProbeProtocol.DNS_UDP), endpoint.identity.allowedProtocols)
+        assertEquals(
+            setOf(ProbeProtocol.DOT, ProbeProtocol.DOH, ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP),
+            endpoint.identity.allowedProtocols,
+        )
     }
 
     @Test

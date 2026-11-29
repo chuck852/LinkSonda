@@ -118,15 +118,14 @@ internal class SecureDnsProbeRunner internal constructor(
         }
 
         val targetKey = ProbeTargetKey.doh(probe.resolver, probe.question.copy(name = questionHost))
-        val decision = admission.authorize(
-            ProbeAttempt(
-                targetKey = targetKey,
-                protocol = ProbeProtocol.DOH,
-                role = ProbeAttemptRole.PRIMARY,
-                endpointKey = questionHost,
-                infrastructureKey = resolverHost,
-            ),
+        val queryAttempt = ProbeAttempt(
+            targetKey = targetKey,
+            protocol = ProbeProtocol.DOH,
+            role = ProbeAttemptRole.PRIMARY,
+            endpointKey = questionHost,
+            infrastructureKey = resolverHost,
         )
+        val decision = admission.authorize(queryAttempt)
         if (decision is AdmissionDecision.Denied) return skipped(request, decision)
 
         val dnsState = DohDnsState()
@@ -191,14 +190,13 @@ internal class SecureDnsProbeRunner internal constructor(
                 )
             }
             error.findBlockedResponse()?.let { blocked ->
+                val until = retryAt(blocked.retryAfter, clock)
+                admission.reportRestriction(queryAttempt, RestrictionReason.RATE_LIMITED, until)
                 return completed(
                     request,
                     startNanos,
                     state,
-                    ProbeOutcome.Restricted(
-                        RestrictionReason.RATE_LIMITED,
-                        retryAt(blocked.retryAfter, clock),
-                    ),
+                    ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, until),
                 )
             }
             return completed(request, startNanos, state, classifyTransport(error))
@@ -207,14 +205,13 @@ internal class SecureDnsProbeRunner internal constructor(
         response.use { received ->
             val restriction = restrictionReason(received.code)
             if (restriction != null) {
+                val until = retryAt(received.header("Retry-After"), clock)
+                admission.reportRestriction(queryAttempt, restriction, until)
                 return completed(
                     request,
                     startNanos,
                     state,
-                    ProbeOutcome.Restricted(
-                        restriction,
-                        retryAt(received.header("Retry-After"), clock),
-                    ),
+                    ProbeOutcome.Restricted(restriction, until),
                 )
             }
             if (received.code != 200) {

@@ -26,8 +26,8 @@ fun probeTargetKey(request: ProbeRequest): String = when (request) {
         "DNS_${request.transport.name}:${hostPort(request.resolver.host, request.resolver.port)}/${question(request.question)}"
     is ProbeRequest.DnsOverHttps -> "DOH:${webTargetKey(request.resolver)}/${question(request.question)}"
     is ProbeRequest.DnsOverTls ->
-        "DOT:${hostPort(request.resolver.host, request.resolver.port)}/${request.serverName}/${question(request.question)}"
-    is ProbeRequest.IcmpEcho -> "ICMP:${request.host}:${request.packetCount}"
+        "DOT:${hostPort(request.resolver.host, request.resolver.port)}/${host(request.serverName)}/${question(request.question)}"
+    is ProbeRequest.IcmpEcho -> "ICMP:${host(request.host)}:${request.packetCount}"
 }
 
 /**
@@ -39,13 +39,13 @@ internal fun catalogTargetKey(protocol: String, address: String, config: ProbeCo
         "HTTP", "HTTPS" ->
             "$protocol:${HttpMethod.GET.name}:${webTargetKey(URI(address))}"
         "DNS_UDP", "DNS_TCP" -> {
-            val (host, port) = socketAddress(address)
-            "$protocol:${hostPort(host, port)}/${question(CONTROL_QUESTION)}"
+            val (hostName, port) = socketAddress(address)
+            "$protocol:${hostPort(hostName, port)}/${question(CONTROL_QUESTION)}"
         }
         "DOH" -> "DOH:${webTargetKey(URI(address))}/${question(CONTROL_QUESTION)}"
         "DOT" -> {
-            val (host, port) = socketAddress(address)
-            "DOT:${hostPort(host, port)}/$host/${question(CONTROL_QUESTION)}"
+            val (hostName, port) = socketAddress(address)
+            "DOT:${hostPort(hostName, port)}/${host(hostName)}/${question(CONTROL_QUESTION)}"
         }
         else -> "$protocol:$address"
     }
@@ -76,9 +76,14 @@ internal fun webTargetKey(url: URI): String {
     return "$scheme://$host$port$path$query"
 }
 
-private fun hostPort(value: String, port: Int): String = "$value:$port"
+private fun hostPort(value: String, port: Int): String = "${host(value)}:$port"
 
 private fun host(value: String): String =
-    requireNotNull(normalizeHost(value)) { "Probe host is not normalized: $value" }
+    requireNotNull(normalizeHost(value.trim().removePrefix("[").removeSuffix("]"))) {
+        "Probe host is not normalized: $value"
+    }
 
-private fun question(value: DnsQuestion): String = "${value.name}/${value.recordType}"
+private fun question(value: DnsQuestion): String = "${questionHost(value.name)}/${value.recordType}"
+
+private fun questionHost(value: String): String =
+    normalizeHost(value) ?: value.trim().removeSuffix(".").lowercase()

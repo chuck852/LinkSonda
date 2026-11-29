@@ -33,36 +33,45 @@ class AdmissionControllerRestrictionTest {
     ): AdmissionController = AdmissionController(store, index, policy, clock, Random(7))
 
     @Test
-    fun shortRetryAfterIsClampedToTheSixtySecondPolicyFloor() = runBlocking {
-        val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
-        val identity = testIdentity("clamp.example")
-        val index = MapPolicyIndex(mapOf(identity.endpointKey to identity))
-        val controller = controller(FileAdmissionStore(file()), index, clock)
-        val attempt = testAttempt(identity.endpointKey)
+    fun shortRetryAfterNeverShortensTheReasonBackoff() = runBlocking {
+        data class Backoff(val reason: RestrictionReason, val baseSeconds: Long)
 
-        controller.reportRestriction(
-            attempt,
-            RestrictionReason.RATE_LIMITED,
-            clock.current.plusSeconds(5),
+        val cases = listOf(
+            Backoff(RestrictionReason.RATE_LIMITED, 15 * 60),
+            Backoff(RestrictionReason.ACCESS_DENIED, 60 * 60),
+            Backoff(RestrictionReason.CHALLENGE, 6 * 60 * 60),
         )
+        cases.forEachIndexed { index, case ->
+            val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
+            val identity = testIdentity("short-header$index.example")
+            val index = MapPolicyIndex(mapOf(identity.endpointKey to identity))
+            val controller = controller(FileAdmissionStore(file("short-$index.json")), index, clock)
+            val attempt = testAttempt(identity.endpointKey)
+            val target = testTarget(identity)
 
-        val denied = controller.authorizeExecution(testTarget(identity), ProbeMode.MANUAL)
-        assertCooldown(clock.current.plusSeconds(60), denied)
-        assertCooldown(
-            clock.current.plusSeconds(60),
-            controller.scoped(testTarget(identity), ProbeMode.MANUAL).authorize(attempt),
-        )
+            controller.reportRestriction(
+                attempt,
+                case.reason,
+                clock.current.plusSeconds(5),
+            )
 
-        clock.current = clock.current.plusSeconds(59)
-        assertCooldown(
-            clock.current.plusSeconds(1),
-            controller.authorizeExecution(testTarget(identity), ProbeMode.MANUAL),
-        )
-        clock.current = clock.current.plusSeconds(1)
-        assertEquals(
-            AdmissionDecision.Allowed,
-            controller.scoped(testTarget(identity), ProbeMode.MANUAL).authorize(attempt),
-        )
+            val next = assertCooldown(
+                clock.current.plusSeconds(case.baseSeconds),
+                controller.authorizeExecution(target, ProbeMode.MANUAL),
+            )
+            assertTrue(
+                "$case: $next",
+                next <= clock.current.plusSeconds(case.baseSeconds + case.baseSeconds / 10 + 1),
+            )
+
+            clock.current = next.minusSeconds(1)
+            assertDenied(SkipReason.COOLDOWN, controller.authorizeExecution(target, ProbeMode.MANUAL), next)
+            clock.current = next
+            assertEquals(
+                AdmissionDecision.Allowed,
+                controller.scoped(target, ProbeMode.MANUAL).authorize(attempt),
+            )
+        }
     }
 
     @Test
@@ -199,16 +208,16 @@ class AdmissionControllerRestrictionTest {
         )
 
         val denied = controller.authorizeExecution(testTarget(identity), ProbeMode.MANUAL)
-        assertDenied(SkipReason.COOLDOWN, denied, clock.current.plusSeconds(60 * 60))
+        val until = requireNotNull(assertDenied(SkipReason.COOLDOWN, denied, clock.current.plusSeconds(60 * 60)))
         assertTrue(store.snapshot().cooldowns.isEmpty())
 
         store.failUpdates = false
         assertDenied(
             SkipReason.COOLDOWN,
             controller.scoped(testTarget(identity), ProbeMode.MANUAL).authorize(attempt),
-            clock.current.plusSeconds(60 * 60),
+            until,
         )
-        clock.current = clock.current.plusSeconds(60 * 60 + 1)
+        clock.current = until.plusSeconds(1)
         assertEquals(
             AdmissionDecision.Allowed,
             controller.scoped(testTarget(identity), ProbeMode.MANUAL).authorize(attempt),

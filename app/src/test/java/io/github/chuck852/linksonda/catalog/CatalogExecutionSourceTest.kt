@@ -1,11 +1,14 @@
 package io.github.chuck852.linksonda.catalog
 
+import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeAttemptRole
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointLimits
 import io.github.chuck852.linksonda.domain.ProbeEndpointPolicyIndex
+import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeProtocol
+import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.normalizeHost
 import java.net.URI
 import org.junit.Assert.assertEquals
@@ -194,11 +197,46 @@ class CatalogExecutionSourceTest {
     fun groupIdentitiesKeepExactCatalogProtocolsAndTargets() {
         val identity = requireNotNull(source.policyFor(attempt("8.8.8.8", "8.8.8.8", ProbeProtocol.DNS_UDP)))
         assertEquals(
-            setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DOT, ProbeProtocol.DOH),
+            setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP, ProbeProtocol.DOT, ProbeProtocol.DOH),
             identity.allowedProtocols,
         )
         assertTrue(identity.allowedTargets.contains("DNS_UDP:8.8.8.8:53/example.com/1"))
         assertFalse(identity.allowedProtocols.contains(ProbeProtocol.HTTPS))
+    }
+
+    @Test
+    fun dnsGroupsAllowTheCanonicalTcpFallbackTarget() {
+        val udpEntries = source.targets().mapNotNull { target ->
+            val request = target.config?.request as? ProbeRequest.DirectDns
+            if (request?.transport == DnsTransport.UDP) target to request else null
+        }
+        assertTrue(udpEntries.isNotEmpty())
+
+        udpEntries.forEach { (target, request) ->
+            val host = requireNotNull(normalizeHost(target.address.substringBeforeLast(':')))
+            val identity = requireNotNull(
+                source.policyFor(attempt(host, host, ProbeProtocol.DNS_UDP, target.targetKey)),
+            ) { "no policy for ${target.catalogId}" }
+            val tcpKey = probeTargetKey(request.copy(transport = DnsTransport.TCP))
+            assertTrue(target.catalogId, ProbeProtocol.DNS_TCP in identity.allowedProtocols)
+            assertTrue(target.catalogId, tcpKey in identity.allowedTargets)
+            ProbeExecutionTarget(identity, ProbeProtocol.DNS_TCP, tcpKey)
+        }
+    }
+
+    @Test
+    fun catalogTargetKeyWithAnUnknownHostIsFailClosed() {
+        val target = requireNotNull(source.target("google-public-dns-dot"))
+        val spoofed = ProbeAttempt(
+            targetKey = target.targetKey,
+            protocol = ProbeProtocol.DOT,
+            role = ProbeAttemptRole.PRIMARY,
+            endpointKey = "unknown.example",
+            infrastructureKey = "unknown.example",
+        )
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            source.policyFor(spoofed)
+        }
     }
 
     @Test

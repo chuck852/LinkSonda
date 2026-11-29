@@ -21,18 +21,18 @@ internal object ProbeTargetKey {
         "${protocolOf(url)}:${method.name}:${webTargetKey(url)}"
 
     fun systemDns(question: DnsQuestion): String =
-        "${ProbeProtocol.DNS_SYSTEM}:${question.name}/${question.recordType}"
+        "${ProbeProtocol.DNS_SYSTEM}:${questionKey(question)}"
 
-    fun dnsBootstrap(host: String): String = "${ProbeProtocol.DNS_SYSTEM}:$host"
+    fun dnsBootstrap(host: String): String = "${ProbeProtocol.DNS_SYSTEM}:${host(host)}"
 
     fun directDns(transport: DnsTransport, resolver: SocketEndpoint, question: DnsQuestion): String =
-        "${protocolOf(transport)}:${hostPort(resolver)}/${question.name}/${question.recordType}"
+        "${protocolOf(transport)}:${hostPort(resolver)}/${questionKey(question)}"
 
     fun doh(resolver: URI, question: DnsQuestion): String =
-        "${ProbeProtocol.DOH}:${webTargetKey(resolver)}/${question.name}/${question.recordType}"
+        "${ProbeProtocol.DOH}:${webTargetKey(resolver)}/${questionKey(question)}"
 
     fun dot(resolver: SocketEndpoint, serverName: String, question: DnsQuestion): String =
-        "${ProbeProtocol.DOT}:${hostPort(resolver)}/$serverName/${question.name}/${question.recordType}"
+        "${ProbeProtocol.DOT}:${hostPort(resolver)}/${host(serverName)}/${questionKey(question)}"
 
     fun tcp(endpoint: SocketEndpoint): String =
         "${ProbeProtocol.TCP}:${hostPort(endpoint)}"
@@ -40,18 +40,17 @@ internal object ProbeTargetKey {
     fun tls(endpoint: SocketEndpoint, serverName: String?): String {
         val base = "${ProbeProtocol.TLS}:${hostPort(endpoint)}"
         if (serverName == null) return base
-        val sni = requireNotNull(normalizeHost(serverName)) { "Server name is not normalized: $serverName" }
-        return "$base:$sni"
+        return "$base:${host(serverName)}"
     }
 
     fun icmp(host: String, packetCount: Int): String =
-        "${ProbeProtocol.ICMP}:$host:$packetCount"
+        "${ProbeProtocol.ICMP}:${host(host)}:$packetCount"
 
     /** Lower-case scheme/host, no default port, `/` for an empty path, raw query preserved. */
     private fun webTargetKey(url: URI): String {
         val scheme = requireNotNull(url.scheme).lowercase()
         val rawHost = requireNotNull(url.host).removePrefix("[").removeSuffix("]")
-        val host = requireNotNull(normalizeHost(rawHost)) { "Web URL host is not normalized: $url" }
+        val host = host(rawHost)
         val defaultPort = if (scheme == "https") 443 else 80
         val port = url.port.takeIf { it != -1 && it != defaultPort }?.let { ":$it" }.orEmpty()
         val path = url.rawPath.takeUnless { it.isNullOrEmpty() } ?: "/"
@@ -59,7 +58,15 @@ internal object ProbeTargetKey {
         return "$scheme://$host$port$path$query"
     }
 
-    private fun hostPort(endpoint: SocketEndpoint): String = "${endpoint.host}:${endpoint.port}"
+    private fun hostPort(endpoint: SocketEndpoint): String = "${host(endpoint.host)}:${endpoint.port}"
+
+    private fun host(value: String): String =
+        requireNotNull(normalizeHost(value.trim().removePrefix("[").removeSuffix("]"))) {
+            "Probe host is not normalized: $value"
+        }
+
+    private fun questionKey(value: DnsQuestion): String =
+        "${normalizeHost(value.name) ?: value.name.trim().removeSuffix(".").lowercase()}/${value.recordType}"
 }
 
 internal fun ProbeRequest.protocol(): ProbeProtocol = when (this) {
@@ -73,7 +80,7 @@ internal fun ProbeRequest.protocol(): ProbeProtocol = when (this) {
     is ProbeRequest.IcmpEcho -> ProbeProtocol.ICMP
 }
 
-private fun protocolOf(url: URI): ProbeProtocol =
+internal fun protocolOf(url: URI): ProbeProtocol =
     if (url.scheme.equals("https", ignoreCase = true)) ProbeProtocol.HTTPS else ProbeProtocol.HTTP
 
 private fun protocolOf(transport: DnsTransport): ProbeProtocol = when (transport) {

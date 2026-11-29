@@ -124,15 +124,14 @@ internal class HttpProbeRunner internal constructor(
                 )
             }
 
-            val decision = admission.authorize(
-                ProbeAttempt(
-                    targetKey = ProbeTargetKey.http(current, probe.method),
-                    protocol = probe.protocol(),
-                    role = if (redirects == 0) ProbeAttemptRole.PRIMARY else ProbeAttemptRole.REDIRECT,
-                    endpointKey = host,
-                    infrastructureKey = host,
-                ),
+            val attempt = ProbeAttempt(
+                targetKey = ProbeTargetKey.http(current, probe.method),
+                protocol = protocolOf(current),
+                role = if (redirects == 0) ProbeAttemptRole.PRIMARY else ProbeAttemptRole.REDIRECT,
+                endpointKey = host,
+                infrastructureKey = host,
             )
+            val decision = admission.authorize(attempt)
             if (decision is AdmissionDecision.Denied) {
                 return skipped(request, decision)
             }
@@ -185,11 +184,17 @@ internal class HttpProbeRunner internal constructor(
                 }
                 val blocked = error.findBlockedResponse()
                 if (blocked != null) {
+                    val until = retryAt(blocked.retryAfter, clock)
+                    admission.reportRestriction(
+                        attempt,
+                        RestrictionReason.RATE_LIMITED,
+                        until,
+                    )
                     return completed(
                         request,
                         startNanos,
                         state,
-                        blocked.outcome(),
+                        ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, until),
                         http = HttpObservation(blocked.status),
                     )
                 }
@@ -205,14 +210,13 @@ internal class HttpProbeRunner internal constructor(
                 val status = received.code
                 val restriction = restrictionReason(status)
                 if (restriction != null) {
+                    val until = retryAt(received.header("Retry-After"), clock)
+                    admission.reportRestriction(attempt, restriction, until)
                     return completed(
                         request,
                         startNanos,
                         state,
-                        ProbeOutcome.Restricted(
-                            reason = restriction,
-                            retryAt = retryAt(received.header("Retry-After"), clock),
-                        ),
+                        ProbeOutcome.Restricted(reason = restriction, retryAt = until),
                         http = HttpObservation(status),
                     )
                 }
@@ -350,7 +354,7 @@ internal class HttpProbeRunner internal constructor(
                             val transportDecision = admission.authorize(
                                 ProbeAttempt(
                                     targetKey = ProbeTargetKey.http(url, probe.method),
-                                    protocol = probe.protocol(),
+                                    protocol = protocolOf(url),
                                     role = ProbeAttemptRole.TRANSPORT,
                                     endpointKey = host,
                                     infrastructureKey = host,
@@ -477,9 +481,6 @@ internal class HttpProbeRunner internal constructor(
 
     private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean =
         generateSequence(this) { it.cause }.any { it is T }
-
-    private fun BlockedResponseException.outcome(): ProbeOutcome =
-        ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, retryAt(retryAfter, clock))
 
     private fun classifyFailure(error: Throwable): ProbeOutcome {
         val chain = generateSequence(error) { it.cause }.toList()
