@@ -335,24 +335,16 @@ class ProbeExecutionCoordinatorTest {
     @Test
     fun cancelAfterGatewayReturnsDoesNotSave() {
         val probe = config("cancel-before-save")
-        val saveGate = CompletableDeferred<Unit>()
-        results.saveGate = saveGate
-        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
-        val coordinator = coordinator(gateway)
+        lateinit var coordinator: ProbeExecutionCoordinator
+        val gateway = FakeGateway(
+            onExecute = { config, _ -> completed(config, networkA) },
+            beforeReturn = { config -> coordinator.cancel(config.key) },
+        )
+        coordinator = coordinator(gateway)
 
         coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
-        runBlocking {
-            withTimeout(5_000) {
-                while (results.saveCalls.get() == 0) delay(1)
-            }
-        }
-        coordinator.cancel(probe.key)
-        saveGate.complete(Unit)
-        runBlocking {
-            withTimeout(5_000) {
-                coordinator.state.first { it.running.isEmpty() }
-            }
-        }
+        runBlocking { awaitIdle(coordinator) }
+        assertEquals(0, results.saveCalls.get())
         assertTrue(results.saved.isEmpty())
     }
 
@@ -567,12 +559,14 @@ class ProbeExecutionCoordinatorTest {
     }
 
     private class FakeGateway(
+        private val beforeReturn: (suspend (ProbeConfig) -> Unit)? = null,
         private val onExecute: suspend (ProbeConfig, ProbeMode) -> ProbeExecutionOutcome,
     ) : ProbeExecutionGateway {
         val calls = CopyOnWriteArrayList<Pair<ProbeConfig, ProbeMode>>()
 
         override suspend fun execute(config: ProbeConfig, mode: ProbeMode): ProbeExecutionOutcome {
             calls += config to mode
+            beforeReturn?.invoke(config)
             return onExecute(config, mode)
         }
     }

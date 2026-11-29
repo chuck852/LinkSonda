@@ -79,14 +79,18 @@ class ProbeExecutionCoordinator(
                     start(config, mode, semaphore, capture.snapshot, joinExisting = true)
                 }.joinAll()
             } finally {
-                synchronized(jobsLock) { activeProfiles.remove(profile.id) }
                 clearBusy(keys)
+                synchronized(jobsLock) { activeProfiles.remove(profile.id) }
             }
         }
     }
 
     fun retry(config: ProbeConfig, mode: ProbeMode) {
         scope.launch {
+            if (synchronized(jobsLock) { jobs[config.key] } != null) {
+                rejectBusy(setOf(config.key))
+                return@launch
+            }
             val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
             start(config, mode, semaphore = null, captured = capture.snapshot, joinExisting = false)?.join()
         }
