@@ -113,30 +113,6 @@ private fun NetworkCapabilities.toValidation(): NetworkValidation = networkValid
     internet = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
 )
 
-internal fun networkTransports(
-    wifi: Boolean,
-    cellular: Boolean,
-    ethernet: Boolean,
-    vpn: Boolean,
-): Set<NetworkTransport> = buildSet {
-    if (wifi) add(NetworkTransport.WIFI)
-    if (cellular) add(NetworkTransport.CELLULAR)
-    if (ethernet) add(NetworkTransport.ETHERNET)
-    if (vpn) add(NetworkTransport.VPN)
-    if (isEmpty()) add(NetworkTransport.OTHER)
-}
-
-internal fun networkValidation(
-    captivePortal: Boolean,
-    validated: Boolean,
-    internet: Boolean,
-): NetworkValidation = when {
-    captivePortal -> NetworkValidation.CAPTIVE_PORTAL
-    validated -> NetworkValidation.VALIDATED
-    internet -> NetworkValidation.UNVALIDATED
-    else -> NetworkValidation.UNKNOWN
-}
-
 private fun LinkProperties?.toIpFamilies(): Set<IpFamily> = buildSet {
     this@toIpFamilies?.linkAddresses?.forEach { linkAddress ->
         when (linkAddress.address) {

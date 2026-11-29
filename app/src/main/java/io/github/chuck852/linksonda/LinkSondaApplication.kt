@@ -36,7 +36,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /** Owns the process-wide stores so every Activity reads and writes the same state. */
 class LinkSondaApplication : Application() {
@@ -116,17 +115,9 @@ class LinkSondaApplication : Application() {
         )
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        applicationScope.launch {
-            try {
-                historyMaintenance.prune()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Retention failure must not prevent the app from starting.
-            }
-        }
+    /** Runs after settings are initialized so the user's retention choice is authoritative. */
+    suspend fun pruneHistory() {
+        historyMaintenance.prune(settingsStore.current().historyRetentionDays)
     }
 
     private companion object {

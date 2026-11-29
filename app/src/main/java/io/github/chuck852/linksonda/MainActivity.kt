@@ -77,6 +77,13 @@ class MainActivity : ComponentActivity() {
             }
             val loadedLanguage = settingsStore.current().language
             UpdaterScheduler.sync(this@MainActivity, settingsStore.current().updateChecksEnabled)
+            try {
+                (application as LinkSondaApplication).pruneHistory()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not prune history", error)
+            }
             if (loadedLanguage != startupLanguage) {
                 applySystemAppLanguage(loadedLanguage)
                 recreate()
