@@ -6,10 +6,10 @@ import io.github.chuck852.linksonda.domain.DnsQuestion
 import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.HttpExpectation
 import io.github.chuck852.linksonda.domain.HttpMethod
+import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
-import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
@@ -45,7 +45,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -81,7 +80,7 @@ class ProbeExecutionServiceTest {
             val gate = FakeGate()
             val service = ProbeExecutionService(
                 registry = ProbeRunnerRegistry(emptyMap()),
-                snapshots = snapshots,
+                captureNetwork = snapshots::capture,
                 resolver = CatalogProbeEndpointResolver(),
                 gate = gate,
                 clock = clock,
@@ -115,6 +114,42 @@ class ProbeExecutionServiceTest {
             assertEquals(0, gate.authorizeCalls.size)
             assertEquals(0, runner.calls)
         }
+    }
+
+    @Test
+    fun changedSessionMakesCompletedObservationInconclusiveOnItsStartNetwork() = runBlocking {
+        val snapshots = FakeSnapshots(network)
+        val expected = completedResult(unknownHttp)
+        val runner = FakeRunner { _, _ ->
+            snapshots.isCurrent = false
+            expected
+        }
+
+        val outcome = service(runner, snapshots = snapshots).execute(unknownHttp, ProbeMode.MANUAL)
+
+        assertEquals(
+            expected.copy(outcome = ProbeOutcome.Inconclusive(InconclusiveReason.NETWORK_CHANGED)),
+            assertCompleted(outcome),
+        )
+        assertSame(network, outcome.network)
+    }
+
+    @Test
+    fun localPermissionDenialSkipsBeforeAdmissionAndRunner() = runBlocking {
+        val config = dnsConfig("lan-dns", "192.168.1.53", 53)
+        val gate = FakeGate()
+        val runner = FakeRunner { request, _ -> completedResult(request) }
+        val localAccess = ProbeLocalNetworkAccess { host, _, dnsPort ->
+            host == "192.168.1.53" && dnsPort == 53
+        }
+
+        val outcome = service(runner, gate = gate, localAccess = localAccess)
+            .execute(config, ProbeMode.MANUAL)
+
+        assertEquals(SkipReason.PERMISSION_DENIED, assertSkipped(outcome).reason)
+        assertSame(network, outcome.network)
+        assertEquals(0, gate.authorizeCalls.size)
+        assertEquals(0, runner.calls)
     }
 
     @Test
@@ -405,6 +440,7 @@ class ProbeExecutionServiceTest {
         snapshots: FakeSnapshots = FakeSnapshots(network),
         gate: FakeGate = FakeGate(),
         resolver: ProbeEndpointResolver = CatalogProbeEndpointResolver(),
+        localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
     ) = ProbeExecutionService(
         registry = ProbeRunnerRegistry(
             mapOf(
@@ -418,10 +454,11 @@ class ProbeExecutionServiceTest {
                 ProbeRequest.IcmpEcho::class to runner,
             ),
         ),
-        snapshots = snapshots,
+        captureNetwork = snapshots::capture,
         resolver = resolver,
         gate = gate,
         clock = clock,
+        localAccess = localAccess,
     )
 
     private fun dnsConfig(id: String, host: String, port: Int) = ProbeConfig(
@@ -480,13 +517,13 @@ class ProbeExecutionServiceTest {
         outcome.result as? ProbeResult.Completed
             ?: error("Expected a completed result, got ${outcome.result}")
 
-    private class FakeSnapshots(private val snapshot: NetworkSnapshot?) : NetworkSnapshotProvider {
-        override val current = MutableStateFlow(snapshot)
+    private class FakeSnapshots(private val snapshot: NetworkSnapshot?) {
         var captures = 0
+        var isCurrent = true
 
-        override suspend fun capture(): NetworkSnapshot? {
+        fun capture(): ProbeNetworkSession? {
             captures++
-            return snapshot
+            return snapshot?.let { ProbeNetworkSession(it) { isCurrent } }
         }
     }
 

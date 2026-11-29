@@ -41,6 +41,8 @@ Indices cover history by probe/revision/network/time, history by time, incidents
 
 `RoomResultRepository.saveResult(result, network)` and `saveIncident(incident, network)` write the network snapshot and the record in one Room transaction. A result whose context has a network must supply a matching snapshot; a skipped result with no network supplies none. Retention runs in its own transaction, so it cannot remove a snapshot between those two writes. Results are observed by `ProbeKey` and optional network; incidents by profile and network.
 
+Room keeps the most recently written snapshot for each `NetworkId`. Individual results retain their own timestamps and measurements. Exact capture-time validation and address-family metadata for each run would require a separate snapshot identity while keeping `NetworkId` for history grouping.
+
 Persisted probe timeouts, schedule intervals and notification repeat intervals are constrained to whole milliseconds. Room stores these values in milliseconds, and the domain rejects sub-millisecond values so restoring the same revision cannot change execution. Result timing and observation durations remain exact ISO-8601 strings in JSON.
 
 The persisted request is the user's configuration: hosts, URLs, query parameters and expectations. URL userinfo, fragments and common credential query names are rejected, and LinkSonda is not a secret store; opaque secrets must not be placed in a URL or probe name. Observations keep only the domain fields described above. Response bodies, headers, raw DNS records, certificates, peer addresses and credentials are not persisted.

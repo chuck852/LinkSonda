@@ -1,8 +1,8 @@
 package io.github.chuck852.linksonda.network
 
 import io.github.chuck852.linksonda.domain.AdmissionDecision
+import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
-import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.ProbeAdmissionGate
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
@@ -12,6 +12,8 @@ import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
 import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeMode
+import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.SkipReason
@@ -21,6 +23,11 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal data class ProbeNetworkSession(
+    val snapshot: NetworkSnapshot,
+    val isCurrent: () -> Boolean,
+)
 
 /**
  * The only production [ProbeExecutionGateway].
@@ -32,18 +39,23 @@ import kotlinx.coroutines.ensureActive
  */
 internal class ProbeExecutionService(
     private val registry: ProbeRunnerRegistry,
-    private val snapshots: NetworkSnapshotProvider,
+    private val captureNetwork: () -> ProbeNetworkSession?,
     private val resolver: ProbeEndpointResolver,
     private val gate: ProbeAdmissionGate,
     private val clock: Clock,
+    private val localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
 ) : ProbeExecutionGateway {
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun execute(config: ProbeConfig, mode: ProbeMode): ProbeExecutionOutcome {
         val runner = registry.runnerFor(config.request)
             ?: return skipped(config, network = null, SkipReason.UNSUPPORTED)
-        val network = snapshots.capture()
+        val session = captureNetwork()
             ?: return skipped(config, network = null, SkipReason.NO_NETWORK)
+        val network = session.snapshot
+        if (config.request.isBlockedByLocalAccess()) {
+            return skipped(config, network, SkipReason.PERMISSION_DENIED)
+        }
         val target = try {
             val endpoint = resolver.resolve(config)
             ProbeExecutionTarget(endpoint.identity, config.request.protocol(), endpoint.targetKey)
@@ -76,10 +88,28 @@ internal class ProbeExecutionService(
                     "Runner returned network ${result.context.networkId} for ${network.id}",
                 )
             }
-            return ProbeExecutionOutcome(result, network)
+            val verifiedResult = if (result is ProbeResult.Completed && !session.isCurrent()) {
+                result.copy(
+                    outcome = ProbeOutcome.Inconclusive(InconclusiveReason.NETWORK_CHANGED),
+                )
+            } else {
+                result
+            }
+            return ProbeExecutionOutcome(verifiedResult, network)
         } finally {
             inFlight.remove(target.targetKey)
         }
+    }
+
+    private fun ProbeRequest.isBlockedByLocalAccess(): Boolean = when (this) {
+        is ProbeRequest.TcpConnect -> localAccess.blocks(endpoint.host)
+        is ProbeRequest.TlsHandshake -> localAccess.blocks(endpoint.host)
+        is ProbeRequest.Http -> localAccess.blocks(url.host)
+        is ProbeRequest.SystemDns -> localAccess.blocks(question.name)
+        is ProbeRequest.DirectDns -> localAccess.blocks(resolver.host, dnsPort = resolver.port)
+        is ProbeRequest.DnsOverHttps -> localAccess.blocks(resolver.host)
+        is ProbeRequest.DnsOverTls -> localAccess.blocks(resolver.host)
+        is ProbeRequest.IcmpEcho -> localAccess.blocks(host)
     }
 
     private fun skipped(

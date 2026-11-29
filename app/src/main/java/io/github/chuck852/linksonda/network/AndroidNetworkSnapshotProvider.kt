@@ -13,50 +13,62 @@ import io.github.chuck852.linksonda.domain.NetworkValidation
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.time.Clock
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * App-scoped Android snapshot source. A snapshot describes the active default network, not a
- * probe result, and is refreshed on connectivity callbacks and immediately before every capture.
- * The network id is local-only and lets Room keep results from different networks apart.
+ * probe result. Callback properties are ordered by Android and belong to the supplied Network.
+ * The live default-network session is tracked separately from the persisted history key.
  */
 internal class AndroidNetworkSnapshotProvider(
     context: Context,
     private val clock: Clock = Clock.systemUTC(),
 ) : NetworkSnapshotProvider {
-    private data class CachedNetwork(val handle: Long, val snapshot: NetworkSnapshot)
+    private data class CallbackNetwork(
+        val network: Network,
+        val capabilities: NetworkCapabilities? = null,
+        val properties: LinkProperties? = null,
+    )
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val cachedNetwork = AtomicReference<CachedNetwork?>(null)
-    private val mutableCurrent = MutableStateFlow(readSnapshot())
+    private val lock = Any()
+    private var callbackNetwork: CallbackNetwork? = null
+    private var observedDefault = activeNetwork()
+    private var generation = 0L
+    private val mutableCurrent = MutableStateFlow<NetworkSnapshot?>(null)
 
     override val current: StateFlow<NetworkSnapshot?> = mutableCurrent.asStateFlow()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            refresh()
+            synchronized(lock) {
+                if (callbackNetwork?.network == network) return
+                observeDefault(network)
+                callbackNetwork = CallbackNetwork(network)
+                mutableCurrent.value = null
+            }
         }
 
         override fun onLost(network: Network) {
-            refresh()
-        }
-
-        override fun onUnavailable() {
-            refresh()
+            synchronized(lock) {
+                if (callbackNetwork?.network != network) return
+                observeDefault(null)
+                callbackNetwork = null
+                mutableCurrent.value = null
+            }
         }
 
         override fun onCapabilitiesChanged(
             network: Network,
             networkCapabilities: NetworkCapabilities,
         ) {
-            refresh()
+            updateCallbackNetwork(network) { it.copy(capabilities = networkCapabilities) }
         }
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-            refresh()
+            updateCallbackNetwork(network) { it.copy(properties = linkProperties) }
         }
     }
 
@@ -68,66 +80,78 @@ internal class AndroidNetworkSnapshotProvider(
         }
     }
 
-    override suspend fun capture(): NetworkSnapshot? = refresh()
+    override suspend fun capture(): NetworkSnapshot? = captureSession()?.snapshot
 
-    private fun refresh(): NetworkSnapshot? {
-        val snapshot = readSnapshot()
+    fun captureSession(): ProbeNetworkSession? = synchronized(lock) {
+        val network = activeNetwork()
+        if (network == null) {
+            mutableCurrent.value = null
+            return null
+        }
+        val manager = connectivity ?: return null
+        val snapshot = try {
+            snapshot(manager.getNetworkCapabilities(network), manager.getLinkProperties(network))
+                ?: callbackNetwork?.takeIf { it.network == network }?.let {
+                    snapshot(it.capabilities, it.properties)
+                }
+        } catch (_: SecurityException) {
+            null
+        }
+        if (activeNetwork() != network) return null
         mutableCurrent.value = snapshot
-        return snapshot
+        if (snapshot == null) return null
+
+        val startGeneration = generation
+        ProbeNetworkSession(snapshot) {
+            synchronized(lock) {
+                generation == startGeneration && activeNetwork() == network
+            }
+        }
     }
 
-    private fun readSnapshot(): NetworkSnapshot? {
-        val manager = connectivity ?: return null
-        val network = try {
-            manager.activeNetwork
-        } catch (_: SecurityException) {
-            return null
+    private fun activeNetwork(): Network? = try {
+        connectivity?.activeNetwork
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private fun observeDefault(network: Network?) {
+        if (observedDefault != network) {
+            generation++
+            observedDefault = network
         }
-        if (network == null) {
-            cachedNetwork.set(null)
-            return null
+    }
+
+    private fun updateCallbackNetwork(network: Network, update: (CallbackNetwork) -> CallbackNetwork) {
+        synchronized(lock) {
+            val previous = callbackNetwork?.takeIf { it.network == network } ?: return
+            val next = update(previous)
+            callbackNetwork = next
+            val snapshot = snapshot(next.capabilities, next.properties) ?: return
+            val previousSnapshot = mutableCurrent.value
+            if (previousSnapshot != null && previousSnapshot.id != snapshot.id) generation++
+            mutableCurrent.value = snapshot
         }
-        val capabilities = try {
-            manager.getNetworkCapabilities(network)
-        } catch (_: SecurityException) {
-            null
-        }
-        val linkProperties = try {
-            manager.getLinkProperties(network)
-        } catch (_: SecurityException) {
-            null
-        }
-        if (capabilities == null || linkProperties == null) {
-            // During handover Android can briefly report the network without its properties.
-            // Reuse a recent snapshot for the same network instead of inventing a new id that
-            // would hide just-saved history.
-            val cached = cachedNetwork.get()
-            val age = cached?.let {
-                java.time.Duration.between(it.snapshot.capturedAt, clock.instant()).seconds
-            }
-            return cached
-                ?.takeIf { it.handle == network.networkHandle && age != null && age in 0..10 }
-                ?.snapshot
-        }
+    }
+
+    private fun snapshot(
+        capabilities: NetworkCapabilities?,
+        properties: LinkProperties?,
+    ): NetworkSnapshot? {
+        if (capabilities == null || properties == null) return null
         val transports = capabilities.toTransports()
-        val snapshot = NetworkSnapshot(
+        return NetworkSnapshot(
             id = networkIdFor(
-                interfaceName = linkProperties?.interfaceName,
+                interfaceName = properties.interfaceName,
                 transports = transports,
-                gateways = linkProperties?.routes
-                    ?.mapNotNull { route -> route.gateway?.hostAddress }
-                    .orEmpty(),
-                dnsServers = linkProperties?.dnsServers
-                    ?.mapNotNull { address -> address.hostAddress }
-                    .orEmpty(),
+                gateways = properties.routes.mapNotNull { it.gateway?.hostAddress },
+                dnsServers = properties.dnsServers.mapNotNull { it.hostAddress },
             ),
             capturedAt = clock.instant(),
             transports = transports,
-            ipFamilies = linkProperties.toIpFamilies(),
+            ipFamilies = properties.toIpFamilies(),
             validation = capabilities.toValidation(),
         )
-        cachedNetwork.set(CachedNetwork(network.networkHandle, snapshot))
-        return snapshot
     }
 }
 
@@ -144,8 +168,8 @@ private fun NetworkCapabilities.toValidation(): NetworkValidation = networkValid
     internet = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
 )
 
-private fun LinkProperties?.toIpFamilies(): Set<IpFamily> = buildSet {
-    this@toIpFamilies?.linkAddresses?.forEach { linkAddress ->
+private fun LinkProperties.toIpFamilies(): Set<IpFamily> = buildSet {
+    linkAddresses.forEach { linkAddress ->
         when (linkAddress.address) {
             is Inet4Address -> add(IpFamily.IPV4)
             is Inet6Address -> add(IpFamily.IPV6)

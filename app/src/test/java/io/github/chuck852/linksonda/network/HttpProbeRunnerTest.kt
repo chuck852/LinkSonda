@@ -29,6 +29,8 @@ import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URI
 import java.net.UnknownHostException
 import java.time.Clock
@@ -499,6 +501,42 @@ class HttpProbeRunnerTest {
     }
 
     @Test
+    fun firstDnsAddressSucceedsWithoutPersistingUnusedTransportGrants() = runBlocking {
+        LocalHttpServer { _ -> HttpResponseSpec(status = 200) }.use { server ->
+            val host = "selected-route.test"
+            val url = "http://$host:${server.port}/"
+            val targetKey = "HTTP:GET:$url"
+            val identity = ProbeEndpointIdentity(
+                endpointKey = host,
+                infrastructureKey = host,
+                admissionGroup = "local-http",
+                approval = ProbeEndpointApproval.MANUAL_ONLY,
+                allowedProtocols = setOf(ProbeProtocol.HTTP),
+                allowedTargets = setOf(targetKey),
+            )
+            val attemptFile = File(temporary.newFolder(), "admission.json")
+            val target = ProbeExecutionTarget(identity, ProbeProtocol.HTTP, targetKey)
+            val controller = AdmissionController(
+                FileAdmissionStore(attemptFile),
+                MapPolicyIndex(mapOf(host to identity)),
+                AdmissionPolicy(),
+                clock,
+            )
+            val result = runner(
+                hostResolver = HostResolver { _, _ ->
+                    listOf(InetAddress.getByName("127.0.0.1"), InetAddress.getByName("127.0.0.2"))
+                },
+            ).run(probeRunRequest(httpRequest(url), 3.seconds), controller.scoped(target, ProbeMode.MANUAL))
+
+            assertEquals(ProbeOutcome.Matched, completed(result).outcome)
+            assertEquals(1, server.calls().size)
+            val persisted = FileAdmissionStore(attemptFile).snapshot()
+            // The HTTP hop, one DNS lookup, and only the first TCP route are charged.
+            assertEquals(3, persisted.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+        }
+    }
+
+    @Test
     fun multipleDnsAddressesAreTriedSequentially() {
         LocalHttpServer { _ ->
             HttpResponseSpec(status = 200, body = "second-address".toByteArray())
@@ -582,6 +620,45 @@ class HttpProbeRunnerTest {
             skipped(result, SkipReason.COOLDOWN)
             assertTrue(server.calls().isEmpty())
             assertEquals(4, admission.attempts.size)
+        }
+    }
+
+    @Test
+    fun httpProxyConnectionUsesTransportAdmission() {
+        LocalHttpServer { _ -> HttpResponseSpec(status = 200) }.use { server ->
+            val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", server.port))
+            val runner = HttpProbeRunner(
+                OkHttpClient.Builder().proxy(proxy).build(),
+                clock,
+                hostResolver = HostResolver { _, _ -> error("The proxy address is already resolved") },
+                cleartextPermitted = { true },
+            )
+            val admission = RecordingAdmission()
+
+            val result = runProbe(runner, httpRequest("http://proxied.test/check"), admission = admission)
+
+            assertEquals(ProbeOutcome.Matched, completed(result).outcome)
+            assertEquals(listOf(ProbeAttemptRole.PRIMARY, ProbeAttemptRole.TRANSPORT), admission.attempts.map { it.role })
+            assertEquals("/check", server.calls().single().path)
+        }
+    }
+
+    @Test
+    fun explicitSocksProxyDoesNotFallBackToAnUnmeteredSocket() {
+        LocalHttpServer { _ -> HttpResponseSpec(status = 200) }.use { server ->
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", server.port))
+            val runner = HttpProbeRunner(
+                OkHttpClient.Builder().proxy(proxy).build(),
+                clock,
+                cleartextPermitted = { true },
+            )
+            val admission = RecordingAdmission()
+
+            val result = runProbe(runner, httpRequest(server.url("/")), admission = admission)
+
+            skipped(result, SkipReason.UNSUPPORTED)
+            assertTrue(admission.attempts.isEmpty())
+            assertTrue(server.calls().isEmpty())
         }
     }
 

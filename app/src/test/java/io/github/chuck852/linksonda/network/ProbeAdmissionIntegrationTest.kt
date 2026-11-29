@@ -9,7 +9,6 @@ import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
-import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeAdmission
@@ -33,7 +32,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,7 +80,7 @@ class ProbeAdmissionIntegrationTest {
         val runner = MultiHopFakeRunner()
         val service = ProbeExecutionService(
             registry = ProbeRunnerRegistry(mapOf(ProbeRequest.DirectDns::class to runner)),
-            snapshots = FixedSnapshots(network),
+            captureNetwork = { ProbeNetworkSession(network) { true } },
             resolver = CatalogProbeEndpointResolver(),
             gate = controller,
             clock = clock,
@@ -154,9 +152,4 @@ class ProbeAdmissionIntegrationTest {
         }
     }
 
-    private class FixedSnapshots(private val snapshot: NetworkSnapshot) : NetworkSnapshotProvider {
-        override val current = MutableStateFlow(snapshot)
-
-        override suspend fun capture(): NetworkSnapshot = snapshot
-    }
 }

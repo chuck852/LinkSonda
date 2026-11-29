@@ -59,8 +59,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class DnsProbeRunner internal constructor(
     hostResolver: HostResolver,
     dnsExecutor: ExecutorService = DNS_EXECUTOR,
+    private val localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
 ) : ProbeRunner {
-    constructor() : this(SystemHostResolver())
+    constructor(localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess()) :
+        this(SystemHostResolver(), localAccess = localAccess)
 
     private val resolver = BoundedHostResolver(hostResolver, dnsExecutor)
     private val random = SecureRandom()
@@ -276,6 +278,14 @@ internal class DnsProbeRunner internal constructor(
 
         var lastFailure: DirectAttempt.Done? = null
         for ((index, address) in addresses.withIndex()) {
+            if (localAccess.blocks(resolverHost, address, dnsPort = probe.resolver.port)) {
+                return completed(
+                    request,
+                    startNanos,
+                    phases,
+                    ProbeOutcome.Inconclusive(InconclusiveReason.PERMISSION_DENIED),
+                )
+            }
             val now = System.nanoTime()
             val remaining = request.config.timeout.inWholeNanoseconds - (now - startNanos)
             val addressCount = addresses.size - index

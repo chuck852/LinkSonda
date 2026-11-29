@@ -16,6 +16,7 @@ import io.github.chuck852.linksonda.network.FileAdmissionStore
 import io.github.chuck852.linksonda.network.HttpProbeRunner
 import io.github.chuck852.linksonda.network.IcmpProbeRunner
 import io.github.chuck852.linksonda.network.ProbeExecutionService
+import io.github.chuck852.linksonda.network.ProbeLocalNetworkAccess
 import io.github.chuck852.linksonda.network.ProbeRunnerRegistry
 import io.github.chuck852.linksonda.network.SecureDnsProbeRunner
 import io.github.chuck852.linksonda.network.SocketProbeRunner
@@ -67,16 +68,18 @@ class LinkSondaApplication : Application() {
         )
     }
 
-    private val runnerRegistry by lazy { productionRunnerRegistry() }
+    private val localNetworkAccess by lazy { ProbeLocalNetworkAccess.android(this) }
+    private val runnerRegistry by lazy { productionRunnerRegistry(localNetworkAccess) }
 
     /** The only production execution entry point; the admission controller stays private. */
     val probeExecutionGateway: ProbeExecutionGateway by lazy {
         ProbeExecutionService(
             registry = runnerRegistry,
-            snapshots = networkSnapshotProvider,
+            captureNetwork = networkSnapshotProvider::captureSession,
             resolver = CatalogProbeEndpointResolver(BuiltInCatalogExecutionSource),
             gate = admissionController,
             clock = Clock.systemUTC(),
+            localAccess = localNetworkAccess,
         )
     }
 
@@ -122,11 +125,13 @@ class LinkSondaApplication : Application() {
 }
 
 /** The production registry is a single mapping shared by the application and its wiring test. */
-internal fun productionRunnerRegistry(): ProbeRunnerRegistry {
-    val dns = DnsProbeRunner()
-    val http = HttpProbeRunner()
-    val secureDns = SecureDnsProbeRunner()
-    val socket = SocketProbeRunner()
+internal fun productionRunnerRegistry(
+    localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
+): ProbeRunnerRegistry {
+    val dns = DnsProbeRunner(localAccess)
+    val http = HttpProbeRunner(localAccess)
+    val secureDns = SecureDnsProbeRunner(localAccess)
+    val socket = SocketProbeRunner(localAccess)
     val icmp = IcmpProbeRunner()
     return ProbeRunnerRegistry(
         mapOf<KClass<out ProbeRequest>, ProbeRunner>(
