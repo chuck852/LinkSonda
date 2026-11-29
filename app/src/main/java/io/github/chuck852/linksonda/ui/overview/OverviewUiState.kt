@@ -4,7 +4,9 @@ import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeDiagnostic
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
+import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 
 enum class OverviewMonitoring { NOT_CONFIGURED, RUNNING, PAUSED }
 
@@ -46,6 +48,12 @@ data class GroupUiSummary(
     }
 }
 
+data class ProtocolUiSummary(
+    val protocol: ProbeProtocol,
+    val status: AggregateStatus,
+    val enabledProbes: Int,
+)
+
 /**
  * Presentation state for the overview and checks. Production starts from [Empty] until the
  * monitoring engine and local repositories provide confirmed results. Demo values exist only in the
@@ -62,6 +70,8 @@ data class OverviewUiState(
     val probes: List<ProbeListItem> = emptyList(),
     val manualCheck: ManualCheckState = ManualCheckState.UNAVAILABLE,
     val isDemo: Boolean = false,
+    val protocols: List<ProtocolUiSummary> = emptyList(),
+    val diagnostics: List<ProbeDiagnostic> = emptyList(),
 ) {
     init {
         require(lastUpdatedSecondsAgo == null || lastUpdatedSecondsAgo >= 0)

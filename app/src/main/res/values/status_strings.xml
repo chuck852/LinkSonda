@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="status_confirmed_up">Confirmed up</string>
+    <string name="overview_protocol_results">Results by protocol</string>
+    <string name="overview_evidence_incomplete">Incomplete evidence · latest observation %1$d s ago</string>
+    <string name="overview_evidence_missing">No observations in this context</string>
+    <string name="last_result_fresh">Latest result is fresh</string>
+    <string name="last_result_stale">Latest result is stale</string>
+</resources>

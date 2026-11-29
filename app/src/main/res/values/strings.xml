@@ -22,10 +22,10 @@
 
     <string name="overview_availability_title">Internet availability</string>
     <string name="overview_profile_results">Profile check results</string>
-    <string name="overview_results_matched">All checks matched</string>
-    <string name="overview_results_failed">All checks failed</string>
+    <string name="overview_results_matched">All checks confirmed up</string>
+    <string name="overview_results_failed">All checks confirmed down</string>
     <string name="overview_results_mixed_or_incomplete">Mixed or incomplete results</string>
-    <string name="overview_results_no_conclusive">No conclusive current results</string>
+    <string name="overview_results_no_conclusive">No current confirmation</string>
     <string name="overview_freshness_missing">No result yet</string>
     <string name="overview_freshness_fresh">Fresh</string>
     <string name="overview_freshness_stale">Stale</string>
@@ -55,8 +55,8 @@
     <string name="overview_groups_empty_title">No groups yet</string>
     <string name="overview_groups_empty_body">Groups from the active profile will appear here.</string>
     <plurals name="overview_group_matched">
-        <item quantity="one">%1$d of %2$d check matched</item>
-        <item quantity="other">%1$d of %2$d checks matched</item>
+        <item quantity="one">Confirmed up for %1$d of %2$d check</item>
+        <item quantity="other">Confirmed up for %1$d of %2$d checks</item>
     </plurals>
     <plurals name="overview_group_probes">
         <item quantity="one">%1$d of %2$d probe available</item>
@@ -73,6 +73,34 @@
     </plurals>
     <string name="overview_manual_running">A manual check is already running.</string>
     <string name="overview_manual_demo">Demo only: no network request will be sent.</string>
+    <string name="diagnostics_title">Diagnostic evidence</string>
+    <string name="diagnostics_show">Show evidence</string>
+    <string name="diagnostics_hide">Hide evidence</string>
+    <string name="diagnostics_context">%1$s · evaluated %2$s</string>
+    <string name="diagnostics_network">%1$s · %2$s</string>
+    <string name="diagnostics_observation">%1$s · %2$s · %3$s · %4$s</string>
+    <string name="diagnostics_http_response">HTTP %1$d response received</string>
+    <string name="diagnostics_dns_response">DNS response code %1$d</string>
+    <string name="diagnostics_tls_phase">TLS phase %1$s</string>
+    <string name="diagnostics_android_observed">Android network report at %1$s</string>
+    <string name="diagnostics_dns_title">DNS resolution</string>
+    <string name="diagnostics_dns_basis">The system resolver failed, while an alternate resolver met the same DNS expectation.</string>
+    <string name="diagnostics_dns_limit">Resolver policy, caching, or differences along the DNS path may explain this result. The cause of the difference remains unknown.</string>
+    <string name="diagnostics_dns_insufficient">Insufficient evidence. Compare fresh system and alternate resolver results for the same name, record type, and expectation.</string>
+    <string name="diagnostics_tls_title">Possible protocol filtering</string>
+    <string name="diagnostics_tls_basis">TCP connected, while TLS failed for the same host, port, and observed IP family.</string>
+    <string name="diagnostics_tls_limit">Certificate, server name, configuration, or different resolved addresses can explain the difference. Filtering remains unconfirmed.</string>
+    <string name="diagnostics_tls_insufficient">Insufficient evidence. Compare a fresh TCP success and a TLS-stage failure for the same host, port, and observed IP family.</string>
+    <string name="diagnostics_portal_title">Captive portal</string>
+    <string name="diagnostics_portal_basis">Android reported a captive portal on the active network.</string>
+    <string name="diagnostics_portal_limit">This signal describes the active network. Reachability of individual services requires their own observations.</string>
+    <string name="diagnostics_portal_insufficient">Insufficient evidence. An Android captive-portal signal is needed to support this explanation.</string>
+    <string name="diagnostics_regional_title">Possible regional restriction</string>
+    <string name="diagnostics_regional_insufficient">Insufficient evidence. This requires independent, comparable control measurements with known regions. Profile group names supply no regional evidence.</string>
+    <string name="diagnostics_service_title">Service behavior</string>
+    <string name="diagnostics_service_basis">An HTTP 5xx response reached the device. Its status code failed the check’s expectation.</string>
+    <string name="diagnostics_service_limit">A server or an intermediary may have returned the response. The observation describes this request. Wider availability remains unknown.</string>
+    <string name="diagnostics_service_insufficient">Insufficient evidence. A fresh HTTP 5xx response that fails the expected status would support this explanation.</string>
     <string name="execution_busy">Another manual run is in progress</string>
 
     <string name="checks_empty_title">No checks yet</string>
@@ -545,7 +573,7 @@
     <string name="profile_default_group_name">Checks</string>
     <string name="profile_check_detail">%1$s · %2$s</string>
     <plurals name="overview_group_configured_probes">
-        <item quantity="one">%1$d check configured · no result yet</item>
-        <item quantity="other">%1$d checks configured · no result yet</item>
+        <item quantity="one">%1$d check configured</item>
+        <item quantity="other">%1$d checks configured</item>
     </plurals>
 </resources>

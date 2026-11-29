@@ -48,7 +48,7 @@ import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
-import io.github.chuck852.linksonda.ui.checks.currentResultStatus
+import io.github.chuck852.linksonda.ui.checks.label
 import io.github.chuck852.linksonda.ui.theme.AggregateStatusBadge
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
@@ -106,6 +106,21 @@ fun OverviewScreen(
                 onRun = onRunManualCheck,
                 onCancel = onCancelManualCheck,
             )
+        }
+        if (state.protocols.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.overview_protocol_results)) }
+            items(state.protocols, key = { it.protocol }) { protocol ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(stringResource(protocol.protocol.label()))
+                    AggregateStatusBadge(protocol.status, label = protocol.status.profileResultsLabel(false))
+                }
+            }
+        }
+        if (state.diagnostics.isNotEmpty()) {
+            item { DiagnosticExplanations(state.diagnostics) }
         }
     }
 }
@@ -253,7 +268,7 @@ private fun GroupCard(
             if (isDemo || group.enabledProbes > 0) {
                 AvailabilityBar(
                     statuses = probes.filter { it.isEnabled }.map {
-                        if (isDemo) it.status else it.state.currentResultStatus()
+                        if (isDemo) it.status else it.confirmedStatus
                     },
                     totalProbes = group.enabledProbes,
                 )
@@ -374,7 +389,11 @@ private fun ManualCheckCard(
 private fun freshnessText(state: OverviewUiState): String {
     val seconds = state.lastUpdatedSecondsAgo
     return when {
-        state.freshness == OverviewFreshness.MISSING -> stringResource(R.string.overview_freshness_missing)
+        state.freshness == OverviewFreshness.MISSING && seconds != null ->
+            stringResource(R.string.overview_evidence_incomplete, seconds)
+        state.freshness == OverviewFreshness.MISSING -> stringResource(
+            if (state.isDemo) R.string.overview_freshness_missing else R.string.overview_evidence_missing,
+        )
         seconds == null && state.freshness == OverviewFreshness.FRESH ->
             stringResource(R.string.overview_freshness_fresh)
 
@@ -390,7 +409,7 @@ private fun freshnessText(state: OverviewUiState): String {
 }
 
 @Composable
-private fun networkText(network: NetworkUiSummary): String {
+internal fun networkText(network: NetworkUiSummary): String {
     if (!network.contextKnown) {
         return stringResource(R.string.overview_network_unknown)
     }

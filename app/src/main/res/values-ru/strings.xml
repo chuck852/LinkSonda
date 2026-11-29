@@ -20,10 +20,10 @@
 
     <string name="overview_availability_title">Доступность интернета</string>
     <string name="overview_profile_results">Результаты проверок профиля</string>
-    <string name="overview_results_matched">Все проверки успешны</string>
-    <string name="overview_results_failed">Все проверки завершились ошибкой</string>
+    <string name="overview_results_matched">Для всех проверок подтверждена доступность</string>
+    <string name="overview_results_failed">Для всех проверок подтверждён сбой</string>
     <string name="overview_results_mixed_or_incomplete">Смешанные или неполные результаты</string>
-    <string name="overview_results_no_conclusive">Нет актуальных однозначных результатов</string>
+    <string name="overview_results_no_conclusive">Нет актуального подтверждения</string>
     <string name="overview_freshness_missing">Результатов пока нет</string>
     <string name="overview_freshness_fresh">Актуально</string>
     <string name="overview_freshness_stale">Устарело</string>
@@ -53,10 +53,10 @@
     <string name="overview_groups_empty_title">Групп пока нет</string>
     <string name="overview_groups_empty_body">Группы из активного профиля появятся здесь.</string>
     <plurals name="overview_group_matched">
-        <item quantity="one">Успешно: %1$d из %2$d</item>
-        <item quantity="few">Успешно: %1$d из %2$d</item>
-        <item quantity="many">Успешно: %1$d из %2$d</item>
-        <item quantity="other">Успешно: %1$d из %2$d</item>
+        <item quantity="one">Доступность подтверждена: %1$d из %2$d</item>
+        <item quantity="few">Доступность подтверждена: %1$d из %2$d</item>
+        <item quantity="many">Доступность подтверждена: %1$d из %2$d</item>
+        <item quantity="other">Доступность подтверждена: %1$d из %2$d</item>
     </plurals>
     <plurals name="overview_group_probes">
         <item quantity="one">%1$d из %2$d проверок доступна</item>
@@ -77,6 +77,34 @@
     </plurals>
     <string name="overview_manual_running">Ручная проверка уже выполняется.</string>
     <string name="overview_manual_demo">Только демо: сетевой запрос не будет отправлен.</string>
+    <string name="diagnostics_title">Диагностические основания</string>
+    <string name="diagnostics_show">Показать основания</string>
+    <string name="diagnostics_hide">Скрыть основания</string>
+    <string name="diagnostics_context">%1$s · оценка на %2$s</string>
+    <string name="diagnostics_network">%1$s · %2$s</string>
+    <string name="diagnostics_observation">%1$s · %2$s · %3$s · %4$s</string>
+    <string name="diagnostics_http_response">Получен ответ HTTP %1$d</string>
+    <string name="diagnostics_dns_response">Код ответа DNS %1$d</string>
+    <string name="diagnostics_tls_phase">Фаза TLS %1$s</string>
+    <string name="diagnostics_android_observed">Данные Android о сети на %1$s</string>
+    <string name="diagnostics_dns_title">Разрешение DNS</string>
+    <string name="diagnostics_dns_basis">Системный резолвер вернул ошибку, а альтернативный выполнил то же условие проверки DNS.</string>
+    <string name="diagnostics_dns_limit">Различие может быть связано с политикой резолвера, кэшем или маршрутом DNS-запроса. Причина расхождения неизвестна.</string>
+    <string name="diagnostics_dns_insufficient">Недостаточно данных. Нужны свежие результаты системного и альтернативного резолверов для одного имени, типа записи и ожидаемого ответа.</string>
+    <string name="diagnostics_tls_title">Возможная фильтрация протокола</string>
+    <string name="diagnostics_tls_basis">TCP-соединение установилось, а TLS завершился ошибкой для того же хоста, порта и наблюдаемого семейства IP.</string>
+    <string name="diagnostics_tls_limit">Различие возможно из-за сертификата, имени сервера, конфигурации или разных IP-адресов. Фильтрация не подтверждена.</string>
+    <string name="diagnostics_tls_insufficient">Недостаточно данных. Нужны свежий успех TCP и ошибка на этапе TLS для одного хоста, порта и наблюдаемого семейства IP.</string>
+    <string name="diagnostics_portal_title">Портал авторизации</string>
+    <string name="diagnostics_portal_basis">Android сообщил о портале авторизации в активной сети.</string>
+    <string name="diagnostics_portal_limit">Сигнал относится к активной сети. Доступность отдельных сервисов оценивается по их собственным наблюдениям.</string>
+    <string name="diagnostics_portal_insufficient">Недостаточно данных. Для этого предположения нужен сигнал Android о портале авторизации.</string>
+    <string name="diagnostics_regional_title">Возможное региональное ограничение</string>
+    <string name="diagnostics_regional_insufficient">Недостаточно данных. Нужны независимые сопоставимые измерения на контрольных целях с известными регионами. Названия групп не дают таких сведений.</string>
+    <string name="diagnostics_service_title">Работа сервиса</string>
+    <string name="diagnostics_service_basis">Устройство получило ответ HTTP 5xx. Код ответа не соответствует условию проверки.</string>
+    <string name="diagnostics_service_limit">Ответ мог вернуть сервер или посредник. Наблюдение относится к этому запросу. Доступность сервиса в целом остаётся неизвестной.</string>
+    <string name="diagnostics_service_insufficient">Недостаточно данных. Основанием может быть свежий ответ HTTP 5xx, не соответствующий ожидаемому коду.</string>
     <string name="execution_busy">Уже выполняется другой ручной запуск</string>
 
     <string name="checks_empty_title">Проверок пока нет</string>
@@ -563,9 +591,9 @@
     <string name="profile_default_group_name">Проверки</string>
     <string name="profile_check_detail">%1$s · %2$s</string>
     <plurals name="overview_group_configured_probes">
-        <item quantity="one">%1$d проверка настроена · результата пока нет</item>
-        <item quantity="few">%1$d проверки настроены · результата пока нет</item>
-        <item quantity="many">%1$d проверок настроено · результата пока нет</item>
-        <item quantity="other">%1$d проверки настроены · результата пока нет</item>
+        <item quantity="one">%1$d проверка настроена</item>
+        <item quantity="few">%1$d проверки настроены</item>
+        <item quantity="many">%1$d проверок настроено</item>
+        <item quantity="other">%1$d проверки настроены</item>
     </plurals>
 </resources>

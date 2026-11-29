@@ -92,6 +92,7 @@ import io.github.chuck852.linksonda.ui.navigation.CheckGroupFilter
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewScreen
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
+import io.github.chuck852.linksonda.storage.ProfileStatusHistory
 import io.github.chuck852.linksonda.ui.profiles.ProfileEditorScreen
 import io.github.chuck852.linksonda.ui.profiles.ProfileListScreen
 import io.github.chuck852.linksonda.ui.profiles.toOverviewUiState
@@ -138,12 +139,13 @@ fun LinkSondaApp(
     recentHistory: Map<ProbeKey, List<ProbeResult>> = emptyMap(),
     executionActions: ProbeExecutionActions = ProbeExecutionActions(),
     onSetProbeEnabled: (suspend (ProfileId, ProbeId, Boolean) -> Boolean)? = null,
+    profileStatus: ProfileStatusHistory? = null,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
-            delay(30_000)
+            delay(5_000)
             value = Instant.now()
         }
     }
@@ -154,6 +156,7 @@ fun LinkSondaApp(
         executionHistory,
         executionState?.running,
         executionState?.currentNetwork,
+        profileStatus,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -163,8 +166,9 @@ fun LinkSondaApp(
                 ungroupedGroupName,
                 executionHistory,
                 executionState?.running ?: emptySet(),
-                now,
+                Instant.now(),
                 executionState?.currentNetwork,
+                profileStatus,
             ) ?: OverviewUiState.Empty
         }
     }
@@ -180,8 +184,7 @@ fun LinkSondaApp(
         }
         confirmed
     } else {
-        // A manual profile summary has no confirmed monitoring aggregate.
-        ConfirmedAggregateStatus.Unknown
+        ConfirmedAggregateStatus(currentOverview.aggregateStatus)
     }
     LinkSondaTheme(
         confirmedAggregateStatus = confirmedAggregateStatus,
