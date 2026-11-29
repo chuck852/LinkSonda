@@ -31,6 +31,7 @@ import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
 import java.time.Clock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -115,9 +116,23 @@ class LinkSondaApplication : Application() {
         )
     }
 
-    /** Runs after settings are initialized so the user's retention choice is authoritative. */
-    suspend fun pruneHistory() {
-        historyMaintenance.prune(settingsStore.current().historyRetentionDays)
+    private val historyPruned = AtomicBoolean(false)
+
+    /**
+     * Runs once per process after settings are initialized, so the user's retention choice is
+     * authoritative and Activity recreation does not repeat the transaction.
+     */
+    suspend fun pruneHistoryOnce() {
+        if (!historyPruned.compareAndSet(false, true)) return
+        try {
+            historyMaintenance.prune(settingsStore.current().historyRetentionDays)
+        } catch (cancelled: CancellationException) {
+            historyPruned.set(false)
+            throw cancelled
+        } catch (error: Exception) {
+            historyPruned.set(false)
+            throw error
+        }
     }
 
     private companion object {

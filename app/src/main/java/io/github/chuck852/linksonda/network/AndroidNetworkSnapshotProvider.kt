@@ -84,18 +84,28 @@ internal class AndroidNetworkSnapshotProvider(
             manager.getNetworkCapabilities(network)
         } catch (_: SecurityException) {
             null
-        } ?: return null
+        }
         val linkProperties = try {
             manager.getLinkProperties(network)
         } catch (_: SecurityException) {
             null
         }
+        val transports = capabilities?.toTransports() ?: setOf(NetworkTransport.OTHER)
         return NetworkSnapshot(
-            id = NetworkId("android:${network.networkHandle}"),
+            id = networkIdFor(
+                interfaceName = linkProperties?.interfaceName,
+                transports = transports,
+                gateways = linkProperties?.routes
+                    ?.mapNotNull { route -> route.gateway?.hostAddress }
+                    .orEmpty(),
+                dnsServers = linkProperties?.dnsServers
+                    ?.mapNotNull { address -> address.hostAddress }
+                    .orEmpty(),
+            ),
             capturedAt = clock.instant(),
-            transports = capabilities.toTransports(),
+            transports = transports,
             ipFamilies = linkProperties.toIpFamilies(),
-            validation = capabilities.toValidation(),
+            validation = capabilities?.toValidation() ?: NetworkValidation.UNKNOWN,
         )
     }
 }

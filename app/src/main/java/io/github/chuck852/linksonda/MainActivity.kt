@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             val loadedLanguage = settingsStore.current().language
             UpdaterScheduler.sync(this@MainActivity, settingsStore.current().updateChecksEnabled)
             try {
-                (application as LinkSondaApplication).pruneHistory()
+                (application as LinkSondaApplication).pruneHistoryOnce()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

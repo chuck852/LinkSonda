@@ -3,6 +3,8 @@ package io.github.chuck852.linksonda.network
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidNetworkSnapshotMappingTest {
@@ -16,6 +18,33 @@ class AndroidNetworkSnapshotMappingTest {
             setOf(NetworkTransport.OTHER),
             networkTransports(wifi = false, cellular = false, ethernet = false, vpn = false),
         )
+    }
+
+    @Test
+    fun networkIdIsStableForTheSameNetworkAndChangesWithItsIdentity() {
+        val transports = setOf(NetworkTransport.WIFI)
+        val first = networkIdFor(
+            interfaceName = "wlan0",
+            transports = transports,
+            gateways = listOf("192.168.1.1"),
+            dnsServers = listOf("192.168.1.1", "1.1.1.1"),
+        )
+        val reordered = networkIdFor(
+            interfaceName = "wlan0",
+            transports = transports,
+            gateways = listOf("192.168.1.1"),
+            dnsServers = listOf("1.1.1.1", "192.168.1.1"),
+        )
+        val otherNetwork = networkIdFor(
+            interfaceName = "wlan0",
+            transports = transports,
+            gateways = listOf("192.168.0.1"),
+            dnsServers = listOf("192.168.0.1"),
+        )
+
+        assertEquals(first, reordered)
+        assertTrue(first.value.startsWith("android:"))
+        assertNotEquals(first, otherNetwork)
     }
 
     @Test

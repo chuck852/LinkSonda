@@ -51,7 +51,7 @@ A new check starts at revision 1. Editing a name only keeps the revision and its
 `ProbeEditorActions` is the UI boundary:
 
 - `onSave` receives a `ProbeDraft` with the domain `ProbeConfig`, group id and group name. The debug harness implements it with an in-memory `ProfileRepository`; production saves through the Room-backed profile repository.
-- `onTest` receives a `ProbeConfig` and is implemented with the `ProbeRunner` contract. The debug harness uses a demo runner that authorizes an attempt through `ProbeAdmission`, returns a domain result and performs no network request. Production leaves it null until the network engine and admission controller are connected.
+- `onTest` receives a `ProbeConfig` and is implemented with the `ProbeRunner` contract. The debug harness uses a demo runner that authorizes an attempt through `ProbeAdmission`, returns a domain result and performs no network request. Production runs it through the app-scoped `ProbeExecutionService` and shared admission controller.
 
 An unsaved draft is retained if Settings opens above the editor and restored when the user returns; leaving the editor with Back discards the draft. The production editor enables both actions: save writes the Room-backed profile and test runs through the app-scoped `ProbeExecutionService` without saving. The demo harness remains limited to debug/preview builds and uses no public traffic.
 

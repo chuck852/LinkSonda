@@ -1,6 +1,6 @@
 # Local storage — public #13
 
-LinkSonda keeps settings in DataStore and monitoring data in Room. Everything stays in the app's private storage: there is no account, cloud sync or telemetry. The updater uses `INTERNET` only for GitHub Releases; diagnostic traffic is not connected. Android cloud backup and device transfer are disabled for the app; the policy and OEM limits are described below. The storage layer is app-scoped in `LinkSondaApplication`. Profile screens are connected to Room; result-backed screens remain honest empty states until the monitoring engine writes results.
+LinkSonda keeps settings in DataStore and monitoring data in Room. Everything stays in the app's private storage: there is no account, cloud sync or telemetry. The updater uses `INTERNET` for GitHub Releases; manual checks use the shared execution gateway and admission controller. Android cloud backup and device transfer are disabled for the app; the policy and OEM limits are described below. The storage layer is app-scoped in `LinkSondaApplication`. Profile screens and result/history read models are connected to Room; result-backed screens show real rows or explicit empty states.
 
 ## Settings
 
