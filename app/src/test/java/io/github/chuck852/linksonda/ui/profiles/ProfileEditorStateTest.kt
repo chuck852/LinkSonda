@@ -55,8 +55,13 @@ class ProfileEditorStateTest {
     }
 
     @Test
-    fun tenSecondIntervalIsBlockedUntilCatalogIsVerified() {
-        val result = ProfileEditorState.from(profile).copy(intervalSeconds = 10).validate(profile)
+    fun presetAndCustomCycleIntervalsRemainIndependentOfAdmission() {
+        val state = ProfileEditorState.from(profile)
+        assertEquals(10.seconds, state.copy(intervalSeconds = 10).validate(profile).profile?.schedule?.interval)
+        val custom = requireNotNull(state.copy(customInterval = "75").validate(profile).profile)
+        assertEquals(75.seconds, custom.schedule.interval)
+        assertEquals("75", ProfileEditorState.from(custom).customInterval)
+        val result = state.copy(customInterval = "9").validate(profile)
         assertNull(result.profile)
         assertEquals(ProfileSettingsError.INVALID_INTERVAL, result.errors[ProfileSettingsField.INTERVAL])
     }

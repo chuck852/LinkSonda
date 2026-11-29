@@ -202,9 +202,8 @@ private fun SettingsCard(
         ) {
             for (seconds in PROFILE_INTERVAL_OPTIONS) {
                 FilterChip(
-                    selected = state.intervalSeconds == seconds,
-                    onClick = { onStateChange(state.copy(intervalSeconds = seconds)) },
-                    enabled = seconds in PROFILE_ALLOWED_INTERVALS,
+                    selected = state.customInterval == null && state.intervalSeconds == seconds,
+                    onClick = { onStateChange(state.copy(intervalSeconds = seconds, customInterval = null)) },
                     label = { Text(stringResource(R.string.profile_interval_option, seconds)) },
                 )
             }
@@ -214,13 +213,13 @@ private fun SettingsCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        errors[ProfileSettingsField.INTERVAL]?.let { error ->
-            Text(
-                text = stringResource(error.label()),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        NumberField(
+            value = state.customInterval.orEmpty(),
+            onValueChange = { onStateChange(state.copy(customInterval = it.takeIf(String::isNotEmpty))) },
+            label = stringResource(R.string.monitoring_custom_interval),
+            error = errors[ProfileSettingsField.INTERVAL],
+            modifier = Modifier.fillMaxWidth(),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
@@ -284,7 +283,7 @@ private fun EffectiveCard(profile: MonitoringProfile, state: ProfileEditorState)
         SectionHeader(stringResource(R.string.profile_effective_title))
         LabeledValue(
             label = stringResource(R.string.profile_configured_interval),
-            value = stringResource(R.string.profile_interval_short, state.intervalSeconds),
+            value = stringResource(R.string.profile_interval_short, state.configuredInterval ?: state.intervalSeconds),
         )
         LabeledValue(
             label = stringResource(R.string.profile_concurrency_value),

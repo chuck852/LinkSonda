@@ -1,0 +1,26 @@
+# Background monitoring
+
+Overview starts a session for the selected profile after an explicit user action. One application-scoped controller gates starts and one non-exported foreground service owns the scheduler. Android 14 and newer use `specialUse` and the manifest subtype. The service promotes itself before scheduling work. The running notification offers Pause or Resume and Stop. Denied `POST_NOTIFICATIONS` hides the notification from the drawer and leaves Activity controls available. A denied launch returns a visible error. [Launch rules](https://developer.android.com/develop/background-work/services/fgs/launch) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use) · [Notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
+
+Start needs an enabled check with `BACKGROUND_APPROVED` admission. Release and the standard debug build have no such production targets at this revision. The UI explains the condition and leaves manual diagnosis available. A production policy must explicitly approve exact targets, allowed methods and limits before production background traffic can start. An owner-controlled target mechanism would need an explicit approval surface and exact endpoint scoping, including redirect and retry policy. [Probe policy](PROBE_POLICY.md)
+
+## Cadence and ownership
+
+- Profiles offer 10, 60 and 300 seconds or a custom whole-second interval between 10 and 86400. The defaults remain a 60-second cycle and a 5-second timeout for a new check. The application has four shared execution slots and the profile can request fewer per cycle. Admission controls actual attempt frequency and applies the existing shared cooldown, Retry-After and quota state across modes, profiles, networks and sessions.
+- The scheduler uses monotonic elapsed time with an initial offset and jittered spacing. Cycles run serially. A delayed tick counts missed intervals and executes one current cycle, then rebases. The service uses no exact alarm or wake lock to drive cadence. Missed interval totals are a session summary. Real admission skips remain factual rows; local skips are neutral to availability and confirmation still expires.
+- Pause cancels outstanding scheduled work and waits for explicit Resume. Stop cancels and joins the session's children before ending the service. A separate manual operation can continue. A duplicate check is not started while the same check is already running. The gateway also deduplicates an in-flight canonical target across profiles and modes. A background slot that finds the shared execution pool busy is dropped instead of queued behind manual work.
+- A session is bound to its starting profile selection. Choosing another profile ends it. The scheduler re-reads profile membership, enablement, latest revision and cycle policy before queued work starts. Disabling every eligible check or deleting the profile ends the session. A changed network reschedules one current cycle after a short settling delay. The gateway checks the expected session at capture before admission. A run already admitted retains its original network and uses existing handoff protection.
+- The existing gateway and `RoomResultRepository.saveRun` store the outcome, run mode and immutable network snapshot. Known Doze-related background failures are treated as inconclusive while preserving measured facts. Cancellation stays outside result classification. The reducer and theme use fresh confirmation in the selected session.
+- Android can stop the app without calling the service. A durable marker distinguishes interruption from a clean stop. The service uses `START_NOT_STICKY`. On the next launch the app shows the interruption and waits for explicit user action. [Android system stop behavior](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)
+
+## Controlled verification
+
+An opt-in debug build can exercise the real scheduler without enabling production targets:
+
+```sh
+./gradlew -PmonitoringFixture=true assembleDebug
+```
+
+The fixture permits only HTTPS GET to `127.0.0.1:18473/health` and `/slow` with limits on the same admission store. Use an isolated AVD, an ADB reverse for port 18473 and a local server with a certificate trusted by that AVD and valid for the IP. In the app create a 10-second profile with the fixed HTTPS path and explicitly start monitoring. A controlled endpoint can return 200, return Retry-After or delay its response for cancellation. Compare server requests and Room results using mode and network-at-run. Fixture endpoints neither require nor grant permission to contact external hosts. Ordinary builds and release use the production policy.
+
+For physical verification, use a separate fixture environment or an explicitly approved target. Set up a reachable HTTPS endpoint with a valid identity and trust chain. Record model, build, power settings, default route and times. Compare active and idle runs, natural sleep and resumption, Wi-Fi/mobile/VPN handoff, notification denial, Task Manager stop and interruption recovery. Real sleep cadence, firmware behavior and battery costs remain physical checks under #27 and #28. Incident storage and notifications are separate work under #29/#30.

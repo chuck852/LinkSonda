@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monitoring_card_title">Background monitoring</string>
+    <string name="monitoring_select_profile">Select a profile to start a session.</string>
+    <string name="monitoring_no_eligible">This profile has no enabled checks approved for background use. Manual checks are still available.</string>
+    <string name="monitoring_start_not_allowed">Android did not allow the service to start. Open LinkSonda and try again.</string>
+    <string name="monitoring_service_failed">The monitoring service ended with an error.</string>
+    <string name="monitoring_interrupted_hint">Start a new session when you are ready.</string>
+    <string name="monitoring_notifications_hidden">The ongoing notification is hidden. Use this screen to pause or stop monitoring.</string>
+    <string name="monitoring_network_absent">Waiting for a default network.</string>
+    <string name="monitoring_network_unknown">Waiting for Android to report the network context.</string>
+    <string name="monitoring_missed_intervals">Skipped intervals · %1$d</string>
+    <string name="monitoring_latest_restriction">Last restriction · %1$s</string>
+    <string name="monitoring_next_allowed">Next allowed attempt · %1$s</string>
+    <string name="monitoring_action_start">Start monitoring</string>
+    <string name="monitoring_action_pause">Pause monitoring</string>
+    <string name="monitoring_action_resume">Resume monitoring</string>
+    <string name="monitoring_action_stop">Stop monitoring</string>
+    <string name="monitoring_action_dismiss">Dismiss</string>
+    <string name="monitoring_phase_idle">Stopped</string>
+    <string name="monitoring_phase_starting">Starting</string>
+    <string name="monitoring_phase_running">Running</string>
+    <string name="monitoring_phase_paused">Paused</string>
+    <string name="monitoring_phase_stopping">Stopping</string>
+    <string name="monitoring_phase_interrupted">Previous session interrupted</string>
+    <string name="monitoring_custom_interval">Custom cycle interval (seconds)</string>
+    <string name="monitoring_overview_settings">Start, pause or stop a monitoring session from Overview.</string>
+    <string name="monitoring_mode_label">Run mode</string>
+    <string name="monitoring_scheduled_run">Background</string>
+    <string name="monitoring_manual_run">Manual</string>
+</resources>

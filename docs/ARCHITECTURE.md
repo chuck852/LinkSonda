@@ -96,6 +96,8 @@ All tests use controlled loopback HTTPS/TLS DNS servers and generated certificat
 
 ## Manual execution and history — public #23
 
+The [foreground monitoring session](MONITORING.md) in #27 schedules only background-approved checks. It shares the execution, admission, network and Room paths with manual checks.
+
 The [default network context](NETWORK_CONTEXT.md) comes from the app-scoped Android provider and is independent of the selected profile. New result rows keep the network snapshot captured for their run.
 
 The app-scoped `ProbeExecutionCoordinator` owns execution jobs. `ProbeExecutionService` is the single owner of the network snapshot: it captures immediately before each actual execution and returns the snapshot with the result; the coordinator saves that outcome without replacing it. This keeps queued probes bound to the snapshot captured at start; results are never reattached to a newer network. Sockets follow the Android default network. The service records the starting session and checks it again after the runner returns. A detected handover changes the outcome to `Inconclusive(NETWORK_CHANGED)` while retaining measured facts and the original context. Manual profile runs use `MonitoringProfile.schedule.maxConcurrentProbes`. The coordinator filters disabled membership from the profile, then checks the persisted flag after a queued check gets a permit and before entering the gateway. Saved repeats require the same guard. Duplicate in-flight probe keys are rejected. Cancellation saves nothing and is not an error. A test runs through the same gateway but saves nothing. Errors stay explicit and never become a synthetic DOWN result.
@@ -106,7 +108,7 @@ The app-scoped `ProbeExecutionCoordinator` owns execution jobs. `ProbeExecutionS
 
 - UI presents probe results, their age and context, monitoring controls, and local history.
 - Probe runners perform bounded HTTP and DNS operations using platform trust defaults; TCP Connect, TLS handshake, system DNS, direct UDP/TCP DNS, HTTP/HTTPS, ICMP Echo, DoH and DoT are implemented behind `ProbeRunner`.
-- Monitoring uses a scheduler and an explicit, user-started session. A foreground service is a candidate for periodic work. Stopping a session must cancel active I/O and close sockets. Long device sleep and vendor power policies may introduce gaps.
+- Device-specific monitoring acceptance remains open. Long device sleep and vendor power policies may introduce gaps.
 - Local persistence stores actual results and incidents. Scheduled slots missed through sleep, a permission denial, or rate limits preserve the last result and age without counting as network failures.
 
 Network checks use an explicit concurrency limit and a shared request budget across manual and scheduled modes. Built-in endpoints require verified permitted use. Respect cooldowns, avoid catch-up bursts after sleep, and use controlled or explicitly authorized targets for intensive tests. A failed probe describes its target and observed error.

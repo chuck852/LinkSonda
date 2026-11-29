@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monitoring_card_title">Фоновый мониторинг</string>
+    <string name="monitoring_select_profile">Выберите профиль, чтобы запустить сессию.</string>
+    <string name="monitoring_no_eligible">В профиле нет включённых проверок с фоновым допуском. Ручные проверки доступны.</string>
+    <string name="monitoring_start_not_allowed">Android не разрешил запустить службу. Откройте LinkSonda и повторите попытку.</string>
+    <string name="monitoring_service_failed">Служба мониторинга завершилась с ошибкой.</string>
+    <string name="monitoring_interrupted_hint">Запустите новую сессию, когда будете готовы.</string>
+    <string name="monitoring_notifications_hidden">Уведомление скрыто. Приостановить или остановить мониторинг можно на этом экране.</string>
+    <string name="monitoring_network_absent">Ожидание сети по умолчанию.</string>
+    <string name="monitoring_network_unknown">Ожидание сведений о сети от Android.</string>
+    <string name="monitoring_missed_intervals">Пропущено интервалов · %1$d</string>
+    <string name="monitoring_latest_restriction">Последнее ограничение · %1$s</string>
+    <string name="monitoring_next_allowed">Следующая разрешённая попытка · %1$s</string>
+    <string name="monitoring_action_start">Запустить мониторинг</string>
+    <string name="monitoring_action_pause">Приостановить мониторинг</string>
+    <string name="monitoring_action_resume">Возобновить мониторинг</string>
+    <string name="monitoring_action_stop">Остановить мониторинг</string>
+    <string name="monitoring_action_dismiss">Скрыть</string>
+    <string name="monitoring_phase_idle">Остановлен</string>
+    <string name="monitoring_phase_starting">Запуск</string>
+    <string name="monitoring_phase_running">Работает</string>
+    <string name="monitoring_phase_paused">На паузе</string>
+    <string name="monitoring_phase_stopping">Остановка</string>
+    <string name="monitoring_phase_interrupted">Предыдущая сессия прервана</string>
+    <string name="monitoring_custom_interval">Свой интервал цикла (секунды)</string>
+    <string name="monitoring_overview_settings">Запуск, пауза и остановка сессии доступны в разделе «Обзор».</string>
+    <string name="monitoring_mode_label">Режим запуска</string>
+    <string name="monitoring_scheduled_run">Фоновый</string>
+    <string name="monitoring_manual_run">Ручной</string>
+</resources>
