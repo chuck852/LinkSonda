@@ -77,7 +77,7 @@ fun ProbeDetailsScreen(
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
-        item { HeaderCard(item) }
+        item { HeaderCard(item, isDemo) }
         item { ActionsCard(item, actions, isDemo, isRunning) }
         item { ConfigurationCard(item) }
         item { ResultCard(item) }
@@ -89,7 +89,7 @@ fun ProbeDetailsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeaderCard(item: ProbeListItem) {
+private fun HeaderCard(item: ProbeListItem, isDemo: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -109,9 +109,11 @@ private fun HeaderCard(item: ProbeListItem) {
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
-                ProbeStatusBadge(status = item.status)
+                if (isDemo) {
+                    ProbeStatusBadge(status = item.status)
+                }
                 FreshnessBadge(freshness = item.freshness)
-                OutcomeBadge(item = item)
+                OutcomeBadge(item = item, showMatchedAndFailed = !isDemo)
                 if (item.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
                     ProbeLifecycleBadge(lifecycle = item.state.lifecycle)
                 }

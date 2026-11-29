@@ -17,6 +17,7 @@ import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProbeState
 import io.github.chuck852.linksonda.domain.ProbeStatus
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
+import io.github.chuck852.linksonda.ui.checks.currentResultStatus
 import io.github.chuck852.linksonda.ui.overview.GroupUiSummary
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.NetworkUiSummary
@@ -144,7 +145,7 @@ private fun groupSummary(
     name: String,
     states: List<ProbeState>,
 ): GroupUiSummary {
-    val available = states.count { it.status == ProbeStatus.UP }
+    val available = states.count { it.currentResultStatus() == ProbeStatus.UP }
     return GroupUiSummary(
         id = id,
         name = name,
@@ -154,19 +155,13 @@ private fun groupSummary(
     )
 }
 
-/**
- * A single failure is partial, not a global outage. Only a fully observed, fresh set of DOWN
- * results is UNAVAILABLE; stale, missing, pending or mixed results are PARTIAL.
- */
+/** Summarizes current observations for this profile or group. */
 private fun aggregateStatus(states: List<ProbeState>): AggregateStatus {
-    if (states.isEmpty() || states.all { it.status == ProbeStatus.UNKNOWN }) {
-        return AggregateStatus.UNKNOWN
-    }
-    val allDownFresh = states.all { it.status == ProbeStatus.DOWN && it.freshness == ProbeFreshness.FRESH }
-    val allUpFresh = states.all { it.status == ProbeStatus.UP && it.freshness == ProbeFreshness.FRESH }
+    val statuses = states.map { it.currentResultStatus() }
     return when {
-        allUpFresh -> AggregateStatus.AVAILABLE
-        allDownFresh -> AggregateStatus.UNAVAILABLE
+        statuses.none { it == ProbeStatus.UP || it == ProbeStatus.DOWN } -> AggregateStatus.UNKNOWN
+        statuses.all { it == ProbeStatus.UP } -> AggregateStatus.AVAILABLE
+        statuses.all { it == ProbeStatus.DOWN } -> AggregateStatus.UNAVAILABLE
         else -> AggregateStatus.PARTIAL
     }
 }
@@ -193,7 +188,8 @@ private fun ProbeConfig.historyState(
     }
     val freshness = when {
         completed == null -> ProbeFreshness.MISSING
-        java.time.Duration.between(completed.recordedAt, now).seconds <= interval.inWholeSeconds * 2 ->
+        java.time.Duration.between(completed.recordedAt, now) <=
+            java.time.Duration.ofMillis(interval.inWholeMilliseconds * 2) ->
             ProbeFreshness.FRESH
         else -> ProbeFreshness.STALE
     }

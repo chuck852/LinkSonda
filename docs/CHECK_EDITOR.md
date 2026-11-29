@@ -19,6 +19,8 @@ The protocol selector covers all current P0 request families:
 | DNS over TLS | resolver host, port, server name, DNS name | record type, expected RCODE, answer requirement |
 | ICMP | host | packet count and minimum replies |
 
+Android can block cleartext HTTP. The editor warns for the entered URL, and a test reports the platform skip. On Android 17 and newer, grant local network access from LinkSonda Settings when testing local devices.
+
 Changing the protocol clears fields that belong to the previous protocol and sets the new protocol defaults. Selecting the already active protocol leaves the draft unchanged. The check name, group and timeout are preserved.
 
 HTTP/3, raw UDP, WebSocket and gRPC are not offered. The editor names them explicitly and does not simulate an unsupported protocol. Redirects are controlled by the shared endpoint policy, not by a per-check switch. Schedule, notification thresholds and group monitoring are profile settings.
@@ -50,10 +52,10 @@ A new check starts at revision 1. Editing a name only keeps the revision and its
 
 `ProbeEditorActions` is the UI boundary:
 
-- `onSave` receives a `ProbeDraft` with the domain `ProbeConfig`, group id and group name. The debug harness implements it with an in-memory `ProfileRepository`; production leaves it null until the editor is wired to the Room-backed repositories.
-- `onTest` receives a `ProbeConfig` and is implemented with the `ProbeRunner` contract. The debug harness uses a demo runner that authorizes an attempt through `ProbeAdmission`, returns a domain result and performs no network request. Production leaves it null until the network engine and admission controller are connected.
+- `onSave` receives a `ProbeDraft` with the domain `ProbeConfig`, group id and group name. The debug harness implements it with an in-memory `ProfileRepository`; production saves through the Room-backed profile repository.
+- `onTest` receives a `ProbeConfig` and is implemented with the `ProbeRunner` contract. The debug harness uses a demo runner that authorizes an attempt through `ProbeAdmission`, returns a domain result and performs no network request. Production runs it through the app-scoped `ProbeExecutionService` and shared admission controller.
 
-An unsaved draft is retained if Settings opens above the editor and restored when the user returns; leaving the editor with Back discards the draft. The production editor therefore shows both actions disabled with the exact reason. No temporary production repository, Room substitute or fake result was added. The editor does not request network permissions; the app's `INTERNET` permission belongs to the GitHub updater, and the demo runner sends no traffic.
+An unsaved draft is retained if Settings opens above the editor and restored when the user returns; leaving the editor with Back discards the draft. The production editor enables both actions: save writes the Room-backed profile and test runs through the app-scoped `ProbeExecutionService` without saving. The demo harness remains limited to debug/preview builds and uses no public traffic.
 
 The debug-only `OverviewDemoActivity` saves checks into an in-memory `DemoProfileRepository` and displays the updated list for the current session. Nothing is persisted and release builds exclude these classes.
 

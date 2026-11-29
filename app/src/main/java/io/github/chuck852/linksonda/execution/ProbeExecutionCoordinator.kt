@@ -15,6 +15,7 @@ import io.github.chuck852.linksonda.domain.ResultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,13 +25,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProbeExecutionCoordinator(
@@ -112,17 +116,25 @@ class ProbeExecutionCoordinator(
     }
 
     suspend fun test(config: ProbeConfig): ProbeExecutionOutcome =
-        gateway.execute(config, ProbeMode.MANUAL)
+        withContext(Dispatchers.IO) {
+            gateway.execute(config, ProbeMode.MANUAL)
+        }
 
     fun observeState(keys: Set<ProbeKey>): Flow<Map<ProbeKey, ProbeHistoryState>> =
-        network.current.flatMapLatest { snapshot ->
-            history.observeState(keys, snapshot?.id, includeNetworkless = true)
-        }
+        network.current
+            .map { it?.id }
+            .distinctUntilChanged()
+            .flatMapLatest { networkId ->
+                history.observeState(keys, networkId, includeNetworkless = true)
+            }
 
     fun observeRecent(key: ProbeKey, limit: Int): Flow<List<ProbeResult>> =
-        network.current.flatMapLatest { snapshot ->
-            history.observeRecent(key, snapshot?.id, includeNetworkless = true, limit = limit)
-        }
+        network.current
+            .map { it?.id }
+            .distinctUntilChanged()
+            .flatMapLatest { networkId ->
+                history.observeRecent(key, networkId, includeNetworkless = true, limit = limit)
+            }
 
     private fun start(
         config: ProbeConfig,

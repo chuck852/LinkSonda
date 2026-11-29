@@ -11,22 +11,47 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeHistoryState
+import io.github.chuck852.linksonda.domain.ProbeKey
+import io.github.chuck852.linksonda.domain.ProbeMode
+import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.settings.AppLanguage
 import io.github.chuck852.linksonda.settings.SettingsStore
 import io.github.chuck852.linksonda.settings.applySystemAppLanguage
 import io.github.chuck852.linksonda.settings.withAppLanguage
 import io.github.chuck852.linksonda.ui.LinkSondaApp
+import io.github.chuck852.linksonda.ui.checks.ProbeTestOutcome
+import io.github.chuck852.linksonda.ui.execution.ProbeExecutionActions
+import io.github.chuck852.linksonda.ui.execution.ProbeExecutionViewModel
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var settingsStore: SettingsStore
+
+    private val executionViewModel: ProbeExecutionViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ProbeExecutionViewModel(
+                    (application as LinkSondaApplication).probeExecutionCoordinator,
+                ) as T
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         settingsStore = (newBase.applicationContext as LinkSondaApplication).settingsStore
@@ -36,6 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val startupLanguage = settingsStore.current().language
+        val startupRetentionDays = settingsStore.current().historyRetentionDays
         if (startupLanguage != AppLanguage.SYSTEM) {
             // SYSTEM is left to the platform picker; an explicit choice is restored here.
             applySystemAppLanguage(startupLanguage)
@@ -52,6 +78,20 @@ class MainActivity : ComponentActivity() {
             }
             val loadedLanguage = settingsStore.current().language
             UpdaterScheduler.sync(this@MainActivity, settingsStore.current().updateChecksEnabled)
+            try {
+                // Keep the larger of the startup snapshot and the authoritative value: if
+                // DataStore is unreadable, pruning with the default must not delete history the
+                // last good settings allowed to keep.
+                val retentionDays = maxOf(
+                    startupRetentionDays,
+                    settingsStore.current().historyRetentionDays,
+                )
+                (application as LinkSondaApplication).pruneHistoryOnce(retentionDays)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not prune history", error)
+            }
             if (loadedLanguage != startupLanguage) {
                 applySystemAppLanguage(loadedLanguage)
                 recreate()
@@ -64,10 +104,73 @@ class MainActivity : ComponentActivity() {
             val profiles by application.profileRepository.observeProfiles()
                 .collectAsState(initial = emptyList())
             val updaterState by application.updater.state.collectAsState()
+            val executionState by executionViewModel.state.collectAsState()
+            val activeProfile = remember(profiles, settings.selectedProfileId) {
+                profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+            }
+            val executionHistory by produceState(
+                initialValue = emptyMap<ProbeKey, ProbeHistoryState>(),
+                activeProfile?.id,
+                activeProfile?.preset,
+            ) {
+                val profile = activeProfile
+                if (profile == null) {
+                    value = emptyMap()
+                    return@produceState
+                }
+                executionViewModel.observeState(profile.preset.probes.map { it.key }.toSet())
+                    .collect { value = it }
+            }
+            val recentHistory by produceState(
+                initialValue = emptyMap<ProbeKey, List<ProbeResult>>(),
+                activeProfile?.id,
+                activeProfile?.preset,
+            ) {
+                val profile = activeProfile
+                if (profile == null) {
+                    value = emptyMap()
+                    return@produceState
+                }
+                val flows = profile.preset.probes.map { config ->
+                    executionViewModel.observeRecent(config.key, RECENT_HISTORY_LIMIT)
+                        .map { results -> config.key to results }
+                }
+                if (flows.isEmpty()) {
+                    value = emptyMap()
+                } else {
+                    combine(flows) { results -> results.toMap() }.collect { value = it }
+                }
+            }
+            val executionActions = remember(executionViewModel) {
+                ProbeExecutionActions(
+                    runManualCheck = { profile ->
+                        executionViewModel.run(profile, ProbeMode.MANUAL)
+                    },
+                    retry = { config: ProbeConfig ->
+                        executionViewModel.retry(config, ProbeMode.MANUAL)
+                    },
+                    cancel = executionViewModel::cancel,
+                    test = { config ->
+                        val outcome = executionViewModel.test(config)
+                        ProbeTestOutcome(
+                            result = outcome.result,
+                            network = outcome.network,
+                            elapsed = (outcome.result as? ProbeResult.Completed)
+                                ?.timing
+                                ?.elapsed,
+                            isDemo = false,
+                        )
+                    },
+                )
+            }
             val scope = rememberCoroutineScope()
             LinkSondaApp(
                 settings = settings,
                 profiles = profiles,
+                executionState = executionState,
+                executionHistory = executionHistory,
+                recentHistory = recentHistory,
+                executionActions = executionActions,
                 onSaveProfile = { profile ->
                     try {
                         application.profileRepository.saveProfile(profile)
@@ -139,5 +242,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "LinkSondaSettings"
+        const val RECENT_HISTORY_LIMIT = 50
     }
 }

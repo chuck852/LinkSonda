@@ -1,6 +1,6 @@
 # Local storage — public #13
 
-LinkSonda keeps settings in DataStore and monitoring data in Room. Everything stays in the app's private storage: there is no account, cloud sync or telemetry. The updater uses `INTERNET` only for GitHub Releases; diagnostic traffic is not connected. Android cloud backup and device transfer are disabled for the app; the policy and OEM limits are described below. The storage layer is app-scoped in `LinkSondaApplication`. Profile screens are connected to Room; result-backed screens remain honest empty states until the monitoring engine writes results.
+LinkSonda keeps settings in DataStore and monitoring data in Room. Everything stays in the app's private storage: there is no account, cloud sync or telemetry. The updater uses `INTERNET` for GitHub Releases; manual checks use the shared execution gateway and admission controller. Android cloud backup and device transfer are disabled for the app; the policy and OEM limits are described below. The storage layer is app-scoped in `LinkSondaApplication`. Profile screens and result/history read models are connected to Room; result-backed screens show real rows or explicit empty states.
 
 ## Settings
 
@@ -40,6 +40,8 @@ Indices cover history by probe/revision/network/time, history by time, incidents
 `RoomProfileRepository` saves a profile and its probe configurations in one transaction. A probe revision is immutable: a stale revision is rejected, and the same revision with different request or timeout is rejected. Renaming a probe at the same revision updates the name only. Editing execution parameters creates a new revision through `ProbeConfig.update`, so old results remain attached to the definition that produced them. Group names are unique per profile, groups cannot be empty, and deleting a profile removes its memberships. Profile copy operations are documented in [monitoring profiles](PROFILES.md).
 
 `RoomResultRepository.saveResult(result, network)` and `saveIncident(incident, network)` write the network snapshot and the record in one Room transaction. A result whose context has a network must supply a matching snapshot; a skipped result with no network supplies none. Retention runs in its own transaction, so it cannot remove a snapshot between those two writes. Results are observed by `ProbeKey` and optional network; incidents by profile and network.
+
+Room keeps the most recently written snapshot for each `NetworkId`. Individual results retain their own timestamps and measurements. Exact capture-time validation and address-family metadata for each run would require a separate snapshot identity while keeping `NetworkId` for history grouping.
 
 Persisted probe timeouts, schedule intervals and notification repeat intervals are constrained to whole milliseconds. Room stores these values in milliseconds, and the domain rejects sub-millisecond values so restoring the same revision cannot change execution. Result timing and observation durations remain exact ISO-8601 strings in JSON.
 

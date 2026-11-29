@@ -48,6 +48,7 @@ import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
+import io.github.chuck852.linksonda.ui.checks.currentResultStatus
 import io.github.chuck852.linksonda.ui.theme.AggregateStatusBadge
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
@@ -72,7 +73,7 @@ fun OverviewScreen(
             item { DemoBanner() }
         }
 
-        item { AvailabilityCard(state) }
+        item { ProfileResultsCard(state) }
         item { ProfileCard(state.activeProfile, onOpenProfiles) }
 
         item { SectionHeader(stringResource(R.string.overview_groups_title)) }
@@ -92,6 +93,7 @@ fun OverviewScreen(
                 GroupCard(
                     group = group,
                     probes = state.probesFor(group.id),
+                    isDemo = state.isDemo,
                     onClick = { onGroupClick(group) },
                 )
             }
@@ -109,7 +111,7 @@ fun OverviewScreen(
 }
 
 @Composable
-private fun AvailabilityCard(state: OverviewUiState) {
+private fun ProfileResultsCard(state: OverviewUiState) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -121,12 +123,17 @@ private fun AvailabilityCard(state: OverviewUiState) {
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
         ) {
             Text(
-                text = stringResource(R.string.overview_availability_title),
+                text = stringResource(
+                    if (state.isDemo) R.string.overview_availability_title else R.string.overview_profile_results,
+                ),
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            AggregateStatusBadge(status = state.aggregateStatus)
+            AggregateStatusBadge(
+                status = state.aggregateStatus,
+                label = state.aggregateStatus.profileResultsLabel(state.isDemo),
+            )
             Text(
                 text = freshnessText(state),
                 style = MaterialTheme.typography.bodyMedium,
@@ -193,6 +200,7 @@ private fun ProfileCard(profile: ProfileUiSummary?, onOpenProfiles: (() -> Unit)
 private fun GroupCard(
     group: GroupUiSummary,
     probes: List<ProbeListItem>,
+    isDemo: Boolean,
     onClick: () -> Unit,
 ) {
     Card(
@@ -216,7 +224,7 @@ private fun GroupCard(
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
-                AggregateStatusBadge(status = group.status)
+                AggregateStatusBadge(status = group.status, label = group.status.profileResultsLabel(isDemo))
                 Text(
                     text = if (group.status == AggregateStatus.UNKNOWN) {
                         pluralStringResource(
@@ -226,7 +234,7 @@ private fun GroupCard(
                         )
                     } else {
                         pluralStringResource(
-                            R.plurals.overview_group_probes,
+                            if (isDemo) R.plurals.overview_group_probes else R.plurals.overview_group_matched,
                             group.totalProbes,
                             group.availableProbes,
                             group.totalProbes,
@@ -237,10 +245,20 @@ private fun GroupCard(
                 )
             }
             AvailabilityBar(
-                statuses = probes.map { it.status },
+                statuses = probes.map { if (isDemo) it.status else it.state.currentResultStatus() },
                 totalProbes = group.totalProbes,
             )
         }
+    }
+}
+
+private fun AggregateStatus.profileResultsLabel(isDemo: Boolean): Int? {
+    if (isDemo) return null
+    return when (this) {
+        AggregateStatus.AVAILABLE -> R.string.overview_results_matched
+        AggregateStatus.UNAVAILABLE -> R.string.overview_results_failed
+        AggregateStatus.PARTIAL -> R.string.overview_results_mixed_or_incomplete
+        AggregateStatus.UNKNOWN -> R.string.overview_results_no_conclusive
     }
 }
 
@@ -355,7 +373,10 @@ private fun freshnessText(state: OverviewUiState): String {
         state.freshness == OverviewFreshness.FRESH ->
             stringResource(R.string.overview_freshness_updated, seconds)
 
-        else -> stringResource(R.string.overview_freshness_stale_updated, seconds)
+        else -> stringResource(
+            if (state.isDemo) R.string.overview_freshness_stale_updated else R.string.overview_freshness_incomplete,
+            seconds,
+        )
     }
 }
 

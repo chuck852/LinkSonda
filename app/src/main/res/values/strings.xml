@@ -21,11 +21,17 @@
     <string name="action_run_check">Run manual check</string>
 
     <string name="overview_availability_title">Internet availability</string>
+    <string name="overview_profile_results">Profile check results</string>
+    <string name="overview_results_matched">All checks matched</string>
+    <string name="overview_results_failed">All checks failed</string>
+    <string name="overview_results_mixed_or_incomplete">Mixed or incomplete results</string>
+    <string name="overview_results_no_conclusive">No conclusive current results</string>
     <string name="overview_freshness_missing">No result yet</string>
     <string name="overview_freshness_fresh">Fresh</string>
     <string name="overview_freshness_stale">Stale</string>
     <string name="overview_freshness_updated">Updated %1$d s ago</string>
     <string name="overview_freshness_stale_updated">Stale · updated %1$d s ago</string>
+    <string name="overview_freshness_incomplete">Incomplete or stale · latest result %1$d s ago</string>
     <string name="overview_monitoring_label">Monitoring</string>
     <string name="overview_monitoring_not_configured">Not configured</string>
     <string name="overview_monitoring_running">Running</string>
@@ -48,13 +54,17 @@
     <string name="overview_groups_title">Groups</string>
     <string name="overview_groups_empty_title">No groups yet</string>
     <string name="overview_groups_empty_body">Groups from the active profile will appear here.</string>
+    <plurals name="overview_group_matched">
+        <item quantity="one">%1$d of %2$d check matched</item>
+        <item quantity="other">%1$d of %2$d checks matched</item>
+    </plurals>
     <plurals name="overview_group_probes">
         <item quantity="one">%1$d of %2$d probe available</item>
         <item quantity="other">%1$d of %2$d probes available</item>
     </plurals>
     <string name="overview_manual_title">Manual check</string>
-    <string name="overview_manual_body">Check the active profile now without waiting for the next scheduled run.</string>
-    <string name="overview_manual_unavailable">Available after the monitoring engine is connected.</string>
+    <string name="overview_manual_body">Run the checks in the active profile now.</string>
+    <string name="overview_manual_unavailable">Create or select a profile to run its checks.</string>
     <string name="overview_manual_running">A manual check is already running.</string>
     <string name="overview_manual_demo">Demo only: no network request will be sent.</string>
     <string name="execution_busy">Another manual run is in progress</string>
@@ -62,7 +72,7 @@
     <string name="checks_empty_title">No checks yet</string>
     <string name="checks_empty_body">Checks will appear after a profile is configured.</string>
     <string name="history_empty_title">No history yet</string>
-    <string name="history_empty_body">Results and incidents will appear after monitoring starts.</string>
+    <string name="history_empty_body">Open a check to view its recorded results.</string>
     <string name="demo_banner">Demo data. No network requests are made.</string>
 
     <string name="probe_failure_timeout">Timeout</string>
@@ -82,6 +92,9 @@
     <string name="checks_search_clear">Clear search</string>
     <string name="checks_filter_group">Group: %1$s</string>
     <string name="checks_filter_status">Status: %1$s</string>
+    <string name="checks_filter_outcome">Result: %1$s</string>
+    <string name="checks_filter_no_completed_result">No completed result</string>
+    <string name="outcomes_non_conclusive">Restricted or inconclusive</string>
     <string name="checks_filter_protocol">Protocol: %1$s</string>
     <string name="checks_filter_all">All</string>
     <string name="checks_filters_reset">Reset filters</string>
@@ -112,7 +125,7 @@
     <string name="probe_details_observations">Observations</string>
     <string name="probe_details_actions">Actions</string>
     <string name="probe_details_history_title">History</string>
-    <string name="probe_details_history">History will be connected with local storage.</string>
+    <string name="probe_details_history">No recorded runs for this check.</string>
 
     <string name="probe_id_label">Probe ID</string>
     <string name="probe_revision_label">Revision</string>
@@ -163,6 +176,7 @@
     <string name="result_restricted">Restricted: %1$s</string>
     <string name="result_skipped">Skipped: %1$s</string>
     <string name="outcome_skipped">Skipped</string>
+    <string name="outcome_failed">Failed</string>
     <string name="outcome_inconclusive">Inconclusive</string>
     <string name="outcome_restricted">Restricted</string>
     <string name="result_recorded_label">Recorded</string>
@@ -196,8 +210,8 @@
 
     <string name="action_retry">Run again</string>
     <string name="action_edit">Edit check</string>
-    <string name="action_retry_unavailable">Available after the network engine is connected.</string>
-    <string name="action_edit_unavailable">Editing will be connected with the profile editor.</string>
+    <string name="action_retry_unavailable">This check cannot be run from here.</string>
+    <string name="action_edit_unavailable">This check cannot be edited from here.</string>
     <string name="action_demo">Demo only: no network request is sent. Edits and saves stay in this demo session.</string>
     <string name="action_add_check">Add check</string>
 
@@ -243,6 +257,7 @@
     <string name="editor_advanced_defaults">Defaults in use</string>
     <string name="editor_unsupported_title">Not supported yet</string>
     <string name="editor_unsupported_body">HTTP/3, raw UDP, WebSocket and gRPC are not available in this build. LinkSonda does not simulate unsupported protocols.</string>
+    <string name="editor_http_cleartext_blocked">Unencrypted HTTP is blocked for this target. Use HTTPS if the server supports it.</string>
     <string name="editor_name_label">Name</string>
     <string name="editor_group_label">Group</string>
     <string name="editor_protocol_label">Protocol</string>
@@ -336,6 +351,12 @@
     <string name="settings_notifications_body">Android permission is requested only when you turn this on. Other app features do not depend on it.</string>
     <string name="settings_notifications_denied">Notification permission is not granted. You can allow notifications in system settings; other app features continue to work.</string>
     <string name="settings_notifications_open_settings">Open notification settings</string>
+    <string name="settings_local_network_title">Local network access</string>
+    <string name="settings_local_network_body">Android requires this permission for checks that connect to devices on your local network.</string>
+    <string name="settings_local_network_allowed">Access allowed</string>
+    <string name="settings_local_network_off">Access off</string>
+    <string name="settings_local_network_open_settings">Open app settings</string>
+    <string name="settings_local_network_request">Request access</string>
 
     <string name="settings_history_title">History</string>
     <string name="settings_history_retention">Keep history for</string>
@@ -343,7 +364,7 @@
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
     </plurals>
-    <string name="settings_history_storage_unavailable">History will appear here when the monitoring engine is connected.</string>
+    <string name="settings_history_retention_on_start">The retention period is applied when you start the app.</string>
 
     <string name="settings_local_data_title">Local data</string>
     <string name="settings_local_data_body">Settings and history are designed to stay on this device. LinkSonda has no account, no cloud backend and does not request location access.</string>
@@ -442,7 +463,7 @@
     <string name="profile_copy_name">Copy of %1$s</string>
     <string name="profile_list_empty_title">No profiles yet</string>
     <string name="profile_list_empty_body">Create a profile to group checks and save schedule settings.</string>
-    <string name="profile_no_auto_start_note">Saving or activating a profile does not start monitoring. This build sends no check traffic.</string>
+    <string name="profile_no_auto_start_note">Saving or activating a profile does not start monitoring. You can run checks manually.</string>
     <string name="profile_active">Active</string>
     <string name="profile_activate">Activate</string>
     <string name="profile_activated">Profile activated. Monitoring has not started.</string>
@@ -486,7 +507,7 @@
     <string name="profile_configured_interval">Configured interval</string>
     <string name="profile_concurrency_value">Concurrency limit</string>
     <string name="profile_concurrency_configured">Up to %1$d checks at once</string>
-    <string name="profile_effective_note">The configured interval is a target. Actual execution can be less frequent while the monitoring engine applies endpoint and admission limits. This build sends no check traffic.</string>
+    <string name="profile_effective_note">The interval applies to scheduled monitoring. Checks in this build run on demand and are subject to request limits.</string>
     <string name="profile_no_groups_note">Add a check to create the first group.</string>
     <string name="profile_groups_title">Groups</string>
     <string name="profile_groups_empty">No groups yet. Groups are created with their first check and disappear when their last check is removed.</string>
@@ -503,7 +524,6 @@
     <string name="profile_delete_check_body">Delete "%1$s"? The group disappears if this was its last check.</string>
     <string name="profile_check_deleted">Check deleted.</string>
     <string name="profile_check_delete_failed">The check could not be deleted.</string>
-    <string name="profile_no_traffic_note">Saving or activating a profile does not start monitoring. This build sends no check traffic.</string>
     <string name="profile_error_required">Required.</string>
     <string name="profile_error_interval">Use 60 or 300 seconds. 10 seconds is not available yet.</string>
     <string name="profile_error_concurrency">Enter a number from 1 to 4.</string>

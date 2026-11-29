@@ -57,8 +57,10 @@ internal class SocketProbeRunner internal constructor(
     hostResolver: HostResolver,
     private val sslContext: SSLContext,
     dnsExecutor: ExecutorService = DNS_EXECUTOR,
+    private val localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
 ) : ProbeRunner {
-    constructor() : this(SystemHostResolver(), defaultSslContext())
+    constructor(localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess()) :
+        this(SystemHostResolver(), defaultSslContext(), localAccess = localAccess)
 
     private val resolver = BoundedHostResolver(hostResolver, dnsExecutor)
 
@@ -190,6 +192,14 @@ internal class SocketProbeRunner internal constructor(
 
         var lastFailure: ProbeOutcome? = null
         for (address in candidates) {
+            if (localAccess.blocks(host, address)) {
+                return completed(
+                    request,
+                    startNanos,
+                    phases,
+                    ProbeOutcome.Inconclusive(InconclusiveReason.PERMISSION_DENIED),
+                )
+            }
             val protocol = probe.protocol()
             val targetKey = if (tls == null) {
                 ProbeTargetKey.tcp(SocketEndpoint(host, endpoint.port))

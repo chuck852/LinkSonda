@@ -5,10 +5,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +94,9 @@ fun SettingsScreen(
                 onSettingsChange = onSettingsChange,
             )
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            item { LocalNetworkPermissionSection() }
+        }
         item {
             NotificationsSection(
                 settings = settings,
@@ -112,6 +119,75 @@ fun SettingsScreen(
         }
         item {
             LocalDataSection()
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+@Composable
+private fun LocalNetworkPermissionSection() {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
+    var permissionGranted by remember {
+        mutableStateOf(context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+    }
+    var openSettingsInstead by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        permissionGranted = granted
+        openSettingsInstead = !granted && activity?.shouldShowRequestPermissionRationale(permission) == false
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionGranted = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                if (permissionGranted) {
+                    openSettingsInstead = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    SettingsCard {
+        SectionHeader(stringResource(R.string.settings_local_network_title))
+        SettingsNote(stringResource(R.string.settings_local_network_body))
+        Text(
+            text = stringResource(
+                if (permissionGranted) R.string.settings_local_network_allowed else R.string.settings_local_network_off,
+            ),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (!permissionGranted) {
+            TextButton(
+                onClick = {
+                    if (openSettingsInstead) {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(Uri.fromParts("package", context.packageName, null)),
+                        )
+                    } else {
+                        permissionLauncher.launch(permission)
+                    }
+                },
+                modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+            ) {
+                Text(
+                    stringResource(
+                        if (openSettingsInstead) {
+                            R.string.settings_local_network_open_settings
+                        } else {
+                            R.string.settings_local_network_request
+                        },
+                    ),
+                )
+            }
         }
     }
 }
@@ -311,7 +387,7 @@ private fun HistorySection(
                 )
             }
         }
-        SettingsNote(stringResource(R.string.settings_history_storage_unavailable))
+        SettingsNote(stringResource(R.string.settings_history_retention_on_start))
     }
 }
 

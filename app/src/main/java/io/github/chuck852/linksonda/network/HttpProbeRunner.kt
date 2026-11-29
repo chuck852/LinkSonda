@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import android.security.NetworkSecurityPolicy
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpMethod
@@ -24,10 +25,14 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.ProtocolException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.Socket
+import java.net.SocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -37,19 +42,19 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import javax.net.ssl.SSLException
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Connection
@@ -64,18 +69,37 @@ import okhttp3.Response
 /**
  * HTTP and HTTPS checks with manual redirects.
  *
- * Each HTTP hop is authorized as one request attempt. DNS lookups and every resolved-address
- * transport attempt are separately authorized. Redirect targets are separately authorized.
+ * Each HTTP hop is authorized as one request attempt. DNS lookups and selected TCP routes are
+ * separately authorized. A direct IP literal's first connection is covered by its hop grant.
  * Reused connections naturally produce no DNS/TCP/TLS phases.
  */
 internal class HttpProbeRunner internal constructor(
     private val baseClient: OkHttpClient,
     private val clock: Clock,
     hostResolver: HostResolver = SystemHostResolver(),
+    private val cleartextPermitted: (String) -> Boolean = { host ->
+        NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
+    },
+    private val localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
 ) : ProbeRunner {
     private val resolver = BoundedHostResolver(hostResolver)
+    private val beforeConnect = ThreadLocal<() -> Unit>()
+    private val transportSockets = TransportSocketFactory(baseClient.socketFactory, beforeConnect)
+    private val proxySelector = object : ProxySelector() {
+        override fun select(uri: URI): List<Proxy>? =
+            baseClient.proxySelector.select(uri)?.also { proxies ->
+                // OkHttp constructs SOCKS sockets outside the configured SocketFactory.
+                if (proxies.any { it.type() == Proxy.Type.SOCKS }) throw UnsupportedProxyException()
+            }
+
+        override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) {
+            baseClient.proxySelector.connectFailed(uri, address, error)
+        }
+    }
 
     constructor() : this(OkHttpClient(), Clock.systemUTC())
+
+    constructor(localAccess: ProbeLocalNetworkAccess) : this(OkHttpClient(), Clock.systemUTC(), localAccess = localAccess)
 
     override suspend fun run(request: ProbeRunRequest, admission: ProbeAdmission): ProbeResult {
         val probe = request.config.request
@@ -123,6 +147,17 @@ internal class HttpProbeRunner internal constructor(
                     ProbeOutcome.Failed(FailureReason.DNS),
                 )
             }
+            if (current.scheme.equals("http", ignoreCase = true) && !cleartextPermitted(host)) {
+                // Android policy blocks cleartext in release. Report an explicit unsupported
+                // result instead of turning the platform policy into a false DOWN.
+                return skipped(request, SkipReason.UNSUPPORTED)
+            }
+            if (baseClient.proxy?.type() == Proxy.Type.SOCKS) {
+                return skipped(request, SkipReason.UNSUPPORTED)
+            }
+            if (localAccess.blocks(host)) {
+                return skipped(request, SkipReason.PERMISSION_DENIED)
+            }
 
             val attempt = ProbeAttempt(
                 targetKey = ProbeTargetKey.http(current, probe.method),
@@ -149,16 +184,14 @@ internal class HttpProbeRunner internal constructor(
                     ProbeOutcome.Failed(FailureReason.HTTP),
                 )
             }
-            val dnsState = DnsState()
+            val phaseListener = PhaseListener(state)
+            val hopAdmission = HopAdmission(admission, currentCoroutineContext().job)
+            val isLiteral = isIpLiteral(host)
             val client = clientFor(
                 probe = probe,
-                url = current,
-                state = state,
-                admission = admission,
-                dnsState = dnsState,
-                startNanos = startNanos,
-                timeout = request.config.timeout,
-                useCustomDns = !isIpLiteral(host),
+                listener = phaseListener,
+                hopAdmission = hopAdmission,
+                useCustomDns = !isLiteral,
             )
             val callClient = client.newBuilder()
                 .callTimeout(remainingMillis(startNanos, request.config.timeout), TimeUnit.MILLISECONDS)
@@ -166,13 +199,41 @@ internal class HttpProbeRunner internal constructor(
             val call = callClient.newCall(httpRequest)
 
             val response = try {
-                executeCall(call)
+                executeCall(call) {
+                    val route = phaseListener.selectedRoute
+                        ?: throw IOException("Missing HTTP connection route")
+                    if (call.isCanceled() || route.address.isUnresolved) {
+                        throw IOException("No usable HTTP connection route")
+                    }
+                    if (localAccess.blocks(host, route.address.address)) {
+                        hopAdmission.denyLocalAccess()
+                    }
+                    val coveredByHop = isLiteral && !hopAdmission.startedTransport &&
+                        route.proxy.type() == Proxy.Type.DIRECT
+                    if (coveredByHop) {
+                        hopAdmission.ensureAllowed()
+                    } else {
+                        hopAdmission.onWorker {
+                            hopAdmission.authorize(attempt.copy(role = ProbeAttemptRole.TRANSPORT))
+                        }
+                    }
+                    hopAdmission.caller.ensureActive()
+                    if (call.isCanceled()) throw IOException("Canceled HTTP connection")
+                    hopAdmission.startedTransport = true
+                    phaseListener.startTcpTiming()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                val admissionDenied = error.findAdmissionDenied() ?: dnsState.denied
+                val admissionDenied = hopAdmission.denied
+                if (hopAdmission.localAccessDenied) {
+                    return skipped(request, SkipReason.PERMISSION_DENIED)
+                }
                 if (admissionDenied != null) {
                     return skipped(request, admissionDenied)
+                }
+                if (error.hasCause<UnsupportedProxyException>()) {
+                    return skipped(request, SkipReason.UNSUPPORTED)
                 }
                 if (error.hasCause<DnsCapacityExceededException>()) {
                     return completed(
@@ -305,12 +366,8 @@ internal class HttpProbeRunner internal constructor(
 
     private fun clientFor(
         probe: ProbeRequest.Http,
-        url: URI,
-        state: RunState,
-        admission: ProbeAdmission,
-        dnsState: DnsState,
-        startNanos: Long,
-        timeout: Duration,
+        listener: PhaseListener,
+        hopAdmission: HopAdmission,
         useCustomDns: Boolean,
     ): OkHttpClient {
         val builder = baseClient.newBuilder()
@@ -318,8 +375,10 @@ internal class HttpProbeRunner internal constructor(
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
             .fastFallback(false)
+            .socketFactory(transportSockets)
+            .proxySelector(proxySelector)
             .protocols(listOf(Protocol.HTTP_1_1))
-            .eventListener(PhaseListener(state))
+            .eventListener(listener)
             .addNetworkInterceptor { chain ->
                 val response = chain.proceed(chain.request())
                 if (response.code == 503) {
@@ -332,62 +391,35 @@ internal class HttpProbeRunner internal constructor(
         if (useCustomDns) {
             builder.dns(Dns { hostname ->
                 val host = normalizeHost(hostname) ?: throw UnknownHostException(hostname)
-                try {
-                runBlocking {
-                    withTimeout(remainingMillis(startNanos, timeout).milliseconds) {
-                        val dnsDecision = admission.authorize(
-                            ProbeAttempt(
-                                targetKey = ProbeTargetKey.dnsBootstrap(host),
-                                protocol = ProbeProtocol.DNS_SYSTEM,
-                                role = ProbeAttemptRole.DNS_BOOTSTRAP,
-                                endpointKey = host,
-                                infrastructureKey = SYSTEM_DNS,
-                            ),
-                        )
-                        if (dnsDecision is AdmissionDecision.Denied) {
-                            throw AdmissionDeniedException(dnsDecision)
-                        }
-                        val addresses = resolver.resolve(host, probe.family)
-                            .filter { address -> probe.family == null || address.family() == probe.family }
-                        if (addresses.isEmpty()) throw UnknownHostException(hostname)
-                        val allowed = addresses.filter { address ->
-                            val transportDecision = admission.authorize(
-                                ProbeAttempt(
-                                    targetKey = ProbeTargetKey.http(url, probe.method),
-                                    protocol = protocolOf(url),
-                                    role = ProbeAttemptRole.TRANSPORT,
-                                    endpointKey = host,
-                                    infrastructureKey = host,
-                                ),
-                            )
-                            if (transportDecision is AdmissionDecision.Denied) {
-                                if (dnsState.denied == null) dnsState.denied = transportDecision
-                                false
-                            } else {
-                                true
-                            }
-                        }
-                        if (allowed.isEmpty()) {
-                            throw AdmissionDeniedException(
-                                dnsState.denied ?: AdmissionDecision.Denied(SkipReason.NOT_ALLOWED),
-                            )
-                        }
-                        allowed
-                    }
+                if (localAccess.blocks(host)) hopAdmission.denyLocalAccess()
+                hopAdmission.onWorker {
+                    hopAdmission.authorize(
+                        ProbeAttempt(
+                            targetKey = ProbeTargetKey.dnsBootstrap(host),
+                            protocol = ProbeProtocol.DNS_SYSTEM,
+                            role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                            endpointKey = host,
+                            infrastructureKey = SYSTEM_DNS,
+                        ),
+                    )
+                    val addresses = resolver.resolve(host, probe.family)
+                        .filter { address -> probe.family == null || address.family() == probe.family }
+                    if (addresses.isEmpty()) throw UnknownHostException(hostname)
+                    addresses
                 }
-            } catch (error: TimeoutCancellationException) {
-                throw SocketTimeoutException("DNS lookup timed out")
-            }
             })
         }
         return builder.build()
     }
 
-    private suspend fun executeCall(call: Call): Response =
+    private suspend fun executeCall(call: Call, authorizeTransport: () -> Unit): Response =
         withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }
                 try {
+                    // fastFallback is disabled, so synchronous execute and socket creation share
+                    // this worker. A reused pooled socket needs no separate transport grant.
+                    beforeConnect.set(authorizeTransport)
                     val response = call.execute()
                     if (continuation.isActive) {
                         continuation.resumeWith(Result.success(response))
@@ -396,6 +428,8 @@ internal class HttpProbeRunner internal constructor(
                     }
                 } catch (error: Throwable) {
                     continuation.resumeWith(Result.failure(error))
+                } finally {
+                    beforeConnect.remove()
                 }
             }
         }
@@ -466,18 +500,12 @@ internal class HttpProbeRunner internal constructor(
         val retryAfter: String?,
     ) : IOException("HTTP $status has an automatic follow-up")
 
-    private class AdmissionDeniedException(
-        val decision: AdmissionDecision.Denied,
-    ) : IOException("admission denied")
+    private class AdmissionDeniedException : ProtocolException("admission denied")
+
+    private class UnsupportedProxyException : IOException("SOCKS proxy routes cannot be admitted")
 
     private fun Throwable.findBlockedResponse(): BlockedResponseException? =
         generateSequence(this) { it.cause }.filterIsInstance<BlockedResponseException>().firstOrNull()
-
-    private fun Throwable.findAdmissionDenied(): AdmissionDecision.Denied? =
-        generateSequence(this) { it.cause }
-            .filterIsInstance<AdmissionDeniedException>()
-            .firstOrNull()
-            ?.decision
 
     private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean =
         generateSequence(this) { it.cause }.any { it is T }
@@ -596,6 +624,8 @@ internal class HttpProbeRunner internal constructor(
     private class PhaseListener(
         private val state: RunState,
     ) : EventListener() {
+        var selectedRoute: SelectedRoute? = null
+            private set
         private var dnsStart = 0L
         private var tcpStart = 0L
         private var tlsStart = 0L
@@ -610,14 +640,20 @@ internal class HttpProbeRunner internal constructor(
             dnsStart = 0
         }
 
-        override fun connectStart(call: Call, inetSocketAddress: java.net.InetSocketAddress, proxy: java.net.Proxy) {
+        override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+            // In OkHttp 5.5.1 this route event precedes SocketFactory.createSocket() within
+            // the same connect plan. Keep the listener limited to observation.
+            selectedRoute = SelectedRoute(inetSocketAddress, proxy)
+        }
+
+        fun startTcpTiming() {
             tcpStart = System.nanoTime()
         }
 
         override fun connectEnd(
             call: Call,
-            inetSocketAddress: java.net.InetSocketAddress,
-            proxy: java.net.Proxy,
+            inetSocketAddress: InetSocketAddress,
+            proxy: Proxy,
             protocol: Protocol?,
         ) {
             // For TLS, TCP is recorded at secureConnectStart so the handshake is not counted twice.
@@ -627,8 +663,8 @@ internal class HttpProbeRunner internal constructor(
 
         override fun connectFailed(
             call: Call,
-            inetSocketAddress: java.net.InetSocketAddress,
-            proxy: java.net.Proxy,
+            inetSocketAddress: InetSocketAddress,
+            proxy: Proxy,
             protocol: Protocol?,
             ioe: IOException,
         ) {
@@ -681,8 +717,59 @@ internal class HttpProbeRunner internal constructor(
         @Volatile var http: HttpObservation? = null
     }
 
-    private class DnsState {
-        @Volatile var denied: AdmissionDecision.Denied? = null
+    private data class SelectedRoute(val address: InetSocketAddress, val proxy: Proxy)
+
+    private class HopAdmission(private val admission: ProbeAdmission, val caller: Job) {
+        var denied: AdmissionDecision.Denied? = null
+            private set
+        var localAccessDenied = false
+            private set
+        var startedTransport = false
+
+        fun <T> onWorker(block: suspend () -> T): T =
+            // Let the enclosing run cancel this work. A route failure belongs to OkHttp's
+            // control flow and must not cancel the enclosing coroutine as a failed child.
+            runBlocking(caller) { runCatching { block() } }.getOrThrow()
+
+        fun ensureAllowed() {
+            if (denied != null || localAccessDenied) throw AdmissionDeniedException()
+        }
+
+        fun denyLocalAccess(): Nothing {
+            localAccessDenied = true
+            throw AdmissionDeniedException()
+        }
+
+        suspend fun authorize(attempt: ProbeAttempt) {
+            ensureAllowed()
+            val decision = admission.authorize(attempt)
+            if (decision is AdmissionDecision.Denied) denied = decision
+            ensureAllowed()
+        }
+    }
+
+    private class TransportSocketFactory(
+        private val delegate: SocketFactory,
+        private val beforeConnect: ThreadLocal<() -> Unit>,
+    ) : SocketFactory() {
+        override fun createSocket(): Socket {
+            val authorize = beforeConnect.get() ?: throw IOException("Missing HTTP transport admission")
+            authorize()
+            return delegate.createSocket()
+        }
+
+        // OkHttp supplies the resolved address to the unconnected socket itself.
+        override fun createSocket(host: String, port: Int): Socket = connectedSocketUnsupported()
+
+        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+            connectedSocketUnsupported()
+
+        override fun createSocket(host: InetAddress, port: Int): Socket = connectedSocketUnsupported()
+
+        override fun createSocket(host: InetAddress, port: Int, localHost: InetAddress, localPort: Int): Socket =
+            connectedSocketUnsupported()
+
+        private fun connectedSocketUnsupported(): Nothing = throw SocketException("Expected an unconnected socket")
     }
 
     internal companion object {

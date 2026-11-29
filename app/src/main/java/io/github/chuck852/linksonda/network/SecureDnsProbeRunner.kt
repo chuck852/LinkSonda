@@ -74,11 +74,13 @@ internal class SecureDnsProbeRunner internal constructor(
     private val sslContext: SSLContext,
     hostResolver: HostResolver = SystemHostResolver(),
     private val clock: Clock = Clock.systemUTC(),
+    private val localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess(),
 ) : ProbeRunner {
     private val resolver = BoundedHostResolver(hostResolver)
     private val random = SecureRandom()
 
-    constructor() : this(OkHttpClient(), SSLContext.getDefault())
+    constructor(localAccess: ProbeLocalNetworkAccess = ProbeLocalNetworkAccess()) :
+        this(OkHttpClient(), SSLContext.getDefault(), localAccess = localAccess)
 
     override suspend fun run(request: ProbeRunRequest, admission: ProbeAdmission): ProbeResult {
         val probe = request.config.request
@@ -325,6 +327,14 @@ internal class SecureDnsProbeRunner internal constructor(
             probe.question.copy(name = questionHost),
         )
         for ((index, address) in addresses.withIndex()) {
+            if (localAccess.blocks(resolverHost, address)) {
+                return completed(
+                    request,
+                    startNanos,
+                    state,
+                    ProbeOutcome.Inconclusive(InconclusiveReason.PERMISSION_DENIED),
+                )
+            }
             val now = System.nanoTime()
             val remaining = request.config.timeout.inWholeNanoseconds - (now - startNanos)
             val addressesLeft = addresses.size - index
@@ -452,7 +462,11 @@ internal class SecureDnsProbeRunner internal constructor(
                                 throw BootstrapDnsException(error)
                             }
                             if (addresses.isEmpty()) throw UnknownHostException(hostname)
-                            addresses
+                            val permittedAddresses = addresses.filterNot { localAccess.blocks(host, it) }
+                            if (permittedAddresses.isEmpty()) {
+                                throw BootstrapDnsException(SecurityException("Local network permission denied"))
+                            }
+                            permittedAddresses
                         }
                     }
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {

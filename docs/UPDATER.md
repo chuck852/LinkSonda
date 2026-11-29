@@ -45,10 +45,11 @@ When a newer release is found, the app posts one local update notification if no
 
 The manifest declares:
 
-- `INTERNET` for GitHub API and release assets only;
+- `INTERNET` for GitHub API, release assets and explicit manual probes;
+- `ACCESS_NETWORK_STATE` for the active-network snapshot;
 - `REQUEST_INSTALL_PACKAGES` for the user-confirmed PackageInstaller flow.
 
-It does not declare a background location, account, analytics or diagnostic endpoint. The probe runners are still not connected to production UI and no diagnostic endpoint is activated. The app does not send a GitHub token or device identifier.
+It does not declare a background location, account, analytics or diagnostic endpoint. Probe runners are connected only to explicit manual checks through the app-scoped execution service; no diagnostic endpoint is activated automatically. The app does not send a GitHub token or device identifier.
 
 ## Testing boundary
 
