@@ -76,7 +76,7 @@ class ProbeExecutionCoordinator(
             try {
                 val capture = captureOrRecord(keys) as? CaptureResult.Captured ?: return@launch
                 profile.preset.probes.mapNotNull { config ->
-                    start(config, mode, semaphore, capture.snapshot)
+                    start(config, mode, semaphore, capture.snapshot, joinExisting = true)
                 }.joinAll()
             } finally {
                 synchronized(jobsLock) { activeProfiles.remove(profile.id) }
@@ -88,9 +88,7 @@ class ProbeExecutionCoordinator(
     fun retry(config: ProbeConfig, mode: ProbeMode) {
         scope.launch {
             val capture = captureOrRecord(setOf(config.key)) as? CaptureResult.Captured ?: return@launch
-            if (start(config, mode, semaphore = null, captured = capture.snapshot) == null) {
-                rejectBusy(setOf(config.key))
-            }
+            start(config, mode, semaphore = null, captured = capture.snapshot, joinExisting = false)?.join()
         }
     }
 
@@ -150,6 +148,7 @@ class ProbeExecutionCoordinator(
         mode: ProbeMode,
         semaphore: Semaphore?,
         captured: NetworkSnapshot?,
+        joinExisting: Boolean,
     ): Job? {
         val key = config.key
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -168,18 +167,22 @@ class ProbeExecutionCoordinator(
                 finish(key, currentCoroutineContext()[Job])
             }
         }
-        val registered = synchronized(jobsLock) {
-            if (jobs.containsKey(key)) {
-                false
+        val existing = synchronized(jobsLock) {
+            val current = jobs[key]
+            if (current != null) {
+                if (!joinExisting) {
+                    progress.update { it.copy(errors = it.errors + (key to BUSY_ERROR)) }
+                }
+                current
             } else {
                 jobs[key] = job
                 progress.update { it.copy(running = it.running + key, errors = it.errors - key) }
-                true
+                null
             }
         }
-        if (!registered) {
+        if (existing != null) {
             job.cancel()
-            return null
+            return if (joinExisting) existing else null
         }
         job.invokeOnCompletion { finish(key, job) }
         job.start()
@@ -188,13 +191,16 @@ class ProbeExecutionCoordinator(
 
     private fun finish(key: ProbeKey, job: Job?) {
         if (job == null) return
-        synchronized(jobsLock) {
+        val removed = synchronized(jobsLock) {
             if (jobs[key] === job) {
                 jobs.remove(key)
                 progress.update { it.copy(running = it.running - key) }
+                true
+            } else {
+                false
             }
         }
-        clearBusy(setOf(key))
+        if (removed) clearBusy(setOf(key))
     }
 
     private suspend fun execute(config: ProbeConfig, mode: ProbeMode, captured: NetworkSnapshot?) {

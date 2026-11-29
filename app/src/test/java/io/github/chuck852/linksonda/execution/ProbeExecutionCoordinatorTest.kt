@@ -282,6 +282,81 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
+    fun runJoinsExistingRetryForSameKeyAndReleasesProfileGate() {
+        val probe = config("join-retry")
+        val gatewayGate = CompletableDeferred<Unit>()
+        val gateway = FakeGateway { config, _ ->
+            gatewayGate.await()
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway)
+
+        coordinator.retry(probe, ProbeMode.MANUAL)
+        runBlocking {
+            withTimeout(5_000) {
+                while (gateway.calls.isEmpty()) delay(1)
+            }
+        }
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        gatewayGate.complete(Unit)
+        runBlocking { awaitIdle(coordinator) }
+        assertEquals(1, gateway.calls.size)
+        assertEquals(1, results.saved.size)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        runBlocking { awaitIdle(coordinator) }
+        assertEquals(2, results.saved.size)
+    }
+
+    @Test
+    fun differentProfilesCanRunConcurrently() {
+        val first = config("shared-a")
+        val second = config("shared-b")
+        val gatewayGate = CompletableDeferred<Unit>()
+        val gateway = FakeGateway { config, _ ->
+            gatewayGate.await()
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(first), id = "profile-a"), ProbeMode.MANUAL)
+        coordinator.run(profile(listOf(second), id = "profile-b"), ProbeMode.MANUAL)
+        runBlocking {
+            withTimeout(5_000) {
+                while (gateway.calls.size < 2) delay(1)
+            }
+        }
+        assertEquals(2, gateway.calls.size)
+        gatewayGate.complete(Unit)
+        runBlocking { awaitIdle(coordinator) }
+        assertEquals(2, results.saved.size)
+    }
+
+    @Test
+    fun cancelAfterGatewayReturnsDoesNotSave() {
+        val probe = config("cancel-before-save")
+        val saveGate = CompletableDeferred<Unit>()
+        results.saveGate = saveGate
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway)
+
+        coordinator.run(profile(listOf(probe)), ProbeMode.MANUAL)
+        runBlocking {
+            withTimeout(5_000) {
+                while (results.saveCalls.get() == 0) delay(1)
+            }
+        }
+        coordinator.cancel(probe.key)
+        saveGate.complete(Unit)
+        runBlocking {
+            withTimeout(5_000) {
+                coordinator.state.first { it.running.isEmpty() }
+            }
+        }
+        assertTrue(results.saved.isEmpty())
+    }
+
+    @Test
     fun captureFailureRecordsAnErrorForEveryProfileKeyWithoutStartingThem() {
         val first = config("capture-failure-1")
         val second = config("capture-failure-2")
@@ -444,8 +519,12 @@ class ProbeExecutionCoordinatorTest {
         timeout = 5.seconds,
     )
 
-    private fun profile(probes: List<ProbeConfig>, maxConcurrentProbes: Int = 2) = MonitoringProfile(
-        id = ProfileId("profile"),
+    private fun profile(
+        probes: List<ProbeConfig>,
+        maxConcurrentProbes: Int = 2,
+        id: String = "profile",
+    ) = MonitoringProfile(
+        id = ProfileId(id),
         name = "Profile",
         preset = Preset("preset", "Preset", probes),
         groups = emptyList(),
@@ -500,7 +579,9 @@ class ProbeExecutionCoordinatorTest {
 
     private class FakeResultRepository : ResultRepository {
         val saved = CopyOnWriteArrayList<Pair<ProbeResult, NetworkSnapshot?>>()
+        val saveCalls = AtomicInteger()
         var failure: Throwable? = null
+        var saveGate: CompletableDeferred<Unit>? = null
 
         override fun observeResults(context: ProbeContext): Flow<List<ProbeResult>> = flowOf(emptyList())
 
@@ -508,6 +589,8 @@ class ProbeExecutionCoordinatorTest {
             flowOf(emptyList())
 
         override suspend fun saveResult(result: ProbeResult, network: NetworkSnapshot?) {
+            saveCalls.incrementAndGet()
+            saveGate?.await()
             failure?.let { throw it }
             saved += result to network
         }

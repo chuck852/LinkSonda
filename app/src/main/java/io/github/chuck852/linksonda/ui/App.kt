@@ -236,9 +236,9 @@ fun LinkSondaApp(
             }
             shownExecutionErrors = shownExecutionErrors.intersect(visible.keys)
             val fresh = visible.keys - shownExecutionErrors
-            for (errorKey in fresh) {
-                shownExecutionErrors += errorKey
-                snackbarHostState.showSnackbar(visible.getValue(errorKey))
+            shownExecutionErrors += fresh
+            for (message in fresh.map { visible.getValue(it) }.distinct()) {
+                snackbarHostState.showSnackbar(message)
             }
         }
         var editorBusy by remember { mutableStateOf(false) }
