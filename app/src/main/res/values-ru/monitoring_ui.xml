@@ -11,7 +11,7 @@
     <string name="monitoring_network_unknown">Ожидание сведений о сети от Android.</string>
     <string name="monitoring_missed_intervals">Пропущено интервалов · %1$d</string>
     <string name="monitoring_latest_restriction">Последнее ограничение · %1$s</string>
-    <string name="monitoring_next_allowed">Следующая разрешённая попытка · %1$s</string>
+    <string name="monitoring_next_allowed">Повтор не ранее · %1$s</string>
     <string name="monitoring_action_start">Запустить мониторинг</string>
     <string name="monitoring_action_pause">Приостановить мониторинг</string>
     <string name="monitoring_action_resume">Возобновить мониторинг</string>

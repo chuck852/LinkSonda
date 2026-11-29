@@ -9,9 +9,12 @@ import io.github.chuck852.linksonda.domain.Preset
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.ProbeTiming
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.SocketEndpoint
 import java.time.Instant
@@ -27,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -242,6 +246,29 @@ class MonitoringSchedulerTest {
             val offline = withTimeout(2_000) { progress.first { it.network.knownOffline } }
             assertEquals(SkipReason.COOLDOWN, offline.lastSkip)
             assertEquals(nextAllowedAt, offline.nextAllowedAt)
+        } finally {
+            session.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun aServerRetryHintIsNotPresentedAsTheEffectiveAdmissionDeadline() = runBlocking {
+        val clock = Clock()
+        val progress = MutableStateFlow(MonitoringProgress())
+        val scheduler = scheduler(clock, load = { profile() }) { _, config, _ ->
+            ProbeResult.Completed(
+                ProbeContext(config.key, NetworkId("wifi")),
+                wallTime,
+                ProbeTiming(1.seconds),
+                ProbeOutcome.Restricted(RestrictionReason.RATE_LIMITED, wallTime.plusSeconds(30)),
+            )
+        }
+        val session = launch {
+            scheduler.run(profileId, MutableStateFlow(false), MutableStateFlow(wifi)) { progress.value = it }
+        }
+        try {
+            val restricted = withTimeout(2_000) { progress.first { it.lastRestricted == RestrictionReason.RATE_LIMITED } }
+            assertNull(restricted.nextAllowedAt)
         } finally {
             session.cancelAndJoin()
         }

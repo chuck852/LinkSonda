@@ -211,7 +211,8 @@ internal class MonitoringScheduler(
                 )
                 is ProbeResult.Completed -> {
                     val restricted = result.outcome as? ProbeOutcome.Restricted
-                    it.copy(lastSkip = null, lastRestricted = restricted?.reason, nextAllowedAt = restricted?.retryAt)
+                    // The server's Retry-After is not the gate's effective cooldown.
+                    it.copy(lastSkip = null, lastRestricted = restricted?.reason, nextAllowedAt = null)
                 }
             }
         }
