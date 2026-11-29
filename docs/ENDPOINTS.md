@@ -108,7 +108,7 @@ These estimates exclude retries, redirects, TLS session resumption and OS-level 
 
 ## Russian manual verification scenario
 
-This is an owner-run, low-volume verification, not a production feature and not a load test. It is intentionally outside the app: the current build has no connected monitoring engine, the internal probe runners are not wired to production, and `INTERNET` is used by the updater. Do not run it in a loop.
+This is an owner-run, low-volume verification, not a production feature and not a load test. It is intentionally outside the app: manual checks use the shared execution gateway, but this independent verification is not a production feature and `INTERNET` is also used by the updater. Do not run it in a loop.
 
 1. If the owner approves a small debug-only harness, use one physical Android device with a single **"Run once"** action. The current build has no such action; this is a proposed verification harness, not a shipped feature or part of this PR. No background worker, periodic job or automatic retry. Record the device, Android version and build hash.
 2. Cover one network per day: home Wi-Fi (for example Rostelecom), MTS mobile data, Beeline or MegaFon mobile data, and optionally Wi-Fi with an already-configured VPN exit outside Russia. Do not change carrier or VPN to evade a block. Record whether the public address is CGNAT, dedicated or VPN, and record the resolver assigned by DHCP.
