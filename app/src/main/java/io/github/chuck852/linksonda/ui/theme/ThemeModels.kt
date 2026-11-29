@@ -38,13 +38,27 @@ fun ConfirmedAggregateStatus.confirm(
 ): ConfirmedAggregateStatus = if (running) this else ConfirmedAggregateStatus(candidate)
 
 /**
+ * Initial confirmed status for a composition that has no saved state yet.
+ *
+ * A run that is already in flight has no confirmed status for this composition, so use neutral
+ * [ConfirmedAggregateStatus.Unknown] instead of adopting a live aggregate that may contain
+ * unconfirmed intermediate results. Without a run the live aggregate is the last confirmed value.
+ */
+fun initialConfirmedAggregateStatus(
+    candidate: AggregateStatus,
+    running: Boolean,
+): ConfirmedAggregateStatus =
+    if (running) ConfirmedAggregateStatus.Unknown else ConfirmedAggregateStatus(candidate)
+
+/**
  * Keeps the confirmed status across configuration changes, and across process recreation while
  * the execution layer still reports the run as in flight.
  *
- * Rotation during a manual run recreates the composition; without a saveable holder it would
- * initialize with the live (unconfirmed) candidate and the root theme would flash to a transient
- * status. Process recreation after the execution scope is gone has no in-flight state to restore,
- * so the caller must supply the authoritative history/running state before confirming a downgrade.
+ * Rotation during a manual run recreates the composition. Restoring the last confirmed value keeps
+ * the palette stable; without it the new composition starts from neutral [AggregateStatus.UNKNOWN]
+ * while the run is observed, or from the live candidate when the execution layer is unavailable.
+ * Process recreation after the execution scope is gone has no in-flight state to restore, so the
+ * caller must supply the authoritative history/running state before confirming a downgrade.
  */
 val ConfirmedAggregateStatusSaver: Saver<ConfirmedAggregateStatus, String> = Saver(
     save = { status -> status.value.name },
