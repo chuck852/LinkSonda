@@ -32,7 +32,7 @@ class CatalogProbeEndpointResolverTest {
         val target = requireNotNull(source.target("google-public-dns-udp"))
         val endpoint = resolver.resolve(requireNotNull(target.config))
 
-        assertEquals("DNS_UDP:8.8.8.8:53:example.com/1", endpoint.targetKey)
+        assertEquals("DNS_UDP:8.8.8.8:53/example.com/1", endpoint.targetKey)
         assertEquals("8.8.8.8", endpoint.identity.endpointKey)
         assertEquals("8.8.8.8", endpoint.identity.infrastructureKey)
         assertEquals("google-public-dns", endpoint.identity.admissionGroup)
@@ -83,7 +83,7 @@ class CatalogProbeEndpointResolverTest {
         assertEquals("cp.cloudflare.com", endpoint.identity.endpointKey)
         assertEquals("cloudflare-captive-portal", endpoint.identity.admissionGroup)
         assertEquals(ProbeEndpointApproval.DISABLED, endpoint.identity.approval)
-        assertEquals("HTTPS:GET:https://cp.cloudflare.com:443/", endpoint.targetKey)
+        assertEquals("HTTPS:GET:https://cp.cloudflare.com/", endpoint.targetKey)
         assertTrue(endpoint.targetKey in endpoint.identity.allowedTargets)
     }
 
@@ -97,7 +97,7 @@ class CatalogProbeEndpointResolverTest {
         assertEquals(ProbeEndpointApproval.MANUAL_ONLY, endpoint.identity.approval)
         assertEquals(ProbeEndpointLimits(), endpoint.identity.limits)
         assertEquals(
-            "HTTPS:GET:https://status.example:443/health/check?region=eu",
+            "HTTPS:GET:https://status.example/health/check?region=eu",
             endpoint.targetKey,
         )
         assertEquals(setOf(ProbeProtocol.HTTPS), endpoint.identity.allowedProtocols)
@@ -112,7 +112,7 @@ class CatalogProbeEndpointResolverTest {
             httpConfig("custom:port", "https://example.test:443/resource", HttpMethod.GET),
         )
 
-        assertEquals("HTTPS:GET:https://example.test:443/resource", get.targetKey)
+        assertEquals("HTTPS:GET:https://example.test/resource", get.targetKey)
         assertNotEquals(get.targetKey, head.targetKey)
         assertEquals(get.targetKey, explicitPort.targetKey)
     }
@@ -222,7 +222,7 @@ class CatalogProbeEndpointResolverTest {
         assertTrue(preset.request is ProbeRequest.DnsOverHttps)
 
         val endpoint = resolver.resolve(preset)
-        assertEquals("DOH:https://cloudflare-dns.com:443/dns-query:example.com/1", endpoint.targetKey)
+        assertEquals("DOH:https://cloudflare-dns.com/dns-query/example.com/1", endpoint.targetKey)
         assertFalse(endpoint.targetKey.contains("POST"))
         assertTrue(ProbeProtocol.DOH in endpoint.identity.allowedProtocols)
     }

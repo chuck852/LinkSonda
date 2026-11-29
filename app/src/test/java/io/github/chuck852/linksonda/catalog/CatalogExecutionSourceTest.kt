@@ -197,7 +197,7 @@ class CatalogExecutionSourceTest {
             setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DOT, ProbeProtocol.DOH),
             identity.allowedProtocols,
         )
-        assertTrue(identity.allowedTargets.contains("DNS_UDP:8.8.8.8:53:example.com/1"))
+        assertTrue(identity.allowedTargets.contains("DNS_UDP:8.8.8.8:53/example.com/1"))
         assertFalse(identity.allowedProtocols.contains(ProbeProtocol.HTTPS))
     }
 

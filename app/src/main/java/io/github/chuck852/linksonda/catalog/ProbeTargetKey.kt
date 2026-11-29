@@ -14,28 +14,52 @@ import java.net.URI
  */
 fun probeTargetKey(request: ProbeRequest): String = when (request) {
     is ProbeRequest.TcpConnect ->
-        "TCP:${host(request.endpoint.host)}:${request.endpoint.port}"
+        "TCP:${hostPort(request.endpoint.host, request.endpoint.port)}"
     is ProbeRequest.TlsHandshake -> buildString {
-        append("TLS:${host(request.endpoint.host)}:${request.endpoint.port}")
+        append("TLS:${hostPort(request.endpoint.host, request.endpoint.port)}")
         request.serverName?.let { append(":${host(it)}") }
     }
     is ProbeRequest.Http ->
         "${request.url.scheme.uppercase()}:${request.method.name}:${webTargetKey(request.url)}"
     is ProbeRequest.SystemDns -> "DNS_SYSTEM:${question(request.question)}"
     is ProbeRequest.DirectDns ->
-        "DNS_${request.transport.name}:${host(request.resolver.host)}:${request.resolver.port}:${question(request.question)}"
-    is ProbeRequest.DnsOverHttps -> "DOH:${webTargetKey(request.resolver)}:${question(request.question)}"
+        "DNS_${request.transport.name}:${hostPort(request.resolver.host, request.resolver.port)}/${question(request.question)}"
+    is ProbeRequest.DnsOverHttps -> "DOH:${webTargetKey(request.resolver)}/${question(request.question)}"
     is ProbeRequest.DnsOverTls ->
-        "DOT:${host(request.resolver.host)}:${request.resolver.port}:${question(request.question)}"
-    is ProbeRequest.IcmpEcho -> "ICMP:${host(request.host)}:${request.packetCount}"
+        "DOT:${hostPort(request.resolver.host, request.resolver.port)}/${request.serverName}/${question(request.question)}"
+    is ProbeRequest.IcmpEcho -> "ICMP:${request.host}:${request.packetCount}"
 }
 
-/** Disabled/preset-less catalog entries are documented GET checks, so they still get a typed key. */
+/**
+ * Disabled/preset-less catalog entries still get a canonical-shaped key so target identity and
+ * any future typed row agree. Their control question matches the enabled catalog DNS rows.
+ */
 internal fun catalogTargetKey(protocol: String, address: String, config: ProbeConfig?): String =
     config?.let { probeTargetKey(it.request) } ?: when (protocol) {
-        "HTTP", "HTTPS" -> "$protocol:${HttpMethod.GET.name}:${webTargetKey(URI(address))}"
+        "HTTP", "HTTPS" ->
+            "$protocol:${HttpMethod.GET.name}:${webTargetKey(URI(address))}"
+        "DNS_UDP", "DNS_TCP" -> {
+            val (host, port) = socketAddress(address)
+            "$protocol:${hostPort(host, port)}/${question(CONTROL_QUESTION)}"
+        }
+        "DOH" -> "DOH:${webTargetKey(URI(address))}/${question(CONTROL_QUESTION)}"
+        "DOT" -> {
+            val (host, port) = socketAddress(address)
+            "DOT:${hostPort(host, port)}/$host/${question(CONTROL_QUESTION)}"
+        }
         else -> "$protocol:$address"
     }
+
+private val CONTROL_QUESTION = DnsQuestion("example.com", 1)
+
+private fun socketAddress(address: String): Pair<String, Int> {
+    val separator = address.lastIndexOf(':')
+    require(separator > 0) { "Catalog socket address has no port: $address" }
+    val port = requireNotNull(address.substring(separator + 1).toIntOrNull()) {
+        "Catalog socket address has no numeric port: $address"
+    }
+    return address.substring(0, separator).removePrefix("[").removeSuffix("]") to port
+}
 
 internal fun webHost(url: URI): String {
     val host = requireNotNull(url.host) { "Web URL has no host: $url" }
@@ -44,13 +68,17 @@ internal fun webHost(url: URI): String {
 
 internal fun webTargetKey(url: URI): String {
     val scheme = requireNotNull(url.scheme).lowercase()
-    val port = if (url.port != -1) url.port else if (scheme == "https") 443 else 80
+    val host = webHost(url)
+    val defaultPort = if (scheme == "https") 443 else 80
+    val port = url.port.takeUnless { it == -1 || it == defaultPort }?.let { ":$it" }.orEmpty()
     val path = url.rawPath.takeUnless { it.isNullOrEmpty() } ?: "/"
     val query = url.rawQuery?.let { "?$it" }.orEmpty()
-    return "$scheme://${webHost(url)}:$port$path$query"
+    return "$scheme://$host$port$path$query"
 }
+
+private fun hostPort(value: String, port: Int): String = "$value:$port"
 
 private fun host(value: String): String =
     requireNotNull(normalizeHost(value)) { "Probe host is not normalized: $value" }
 
-private fun question(value: DnsQuestion): String = "${host(value.name)}/${value.recordType}"
+private fun question(value: DnsQuestion): String = "${value.name}/${value.recordType}"
