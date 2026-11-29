@@ -2,6 +2,7 @@ package io.github.chuck852.linksonda.ui.profiles
 
 import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.MonitoringProfile
+import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeConfig
@@ -47,20 +48,33 @@ fun MonitoringProfile.toOverviewUiState(
     val probes = mutableListOf<ProbeListItem>()
 
     for (group in this.groups) {
-        addGroup(group, configs, assigned, groups, probes, history, activeRunning, schedule.interval, now)
+        addGroup(
+            group,
+            configs,
+            assigned,
+            groups,
+            probes,
+            history,
+            activeRunning,
+            schedule.interval,
+            now,
+            network?.id,
+        )
     }
     val ungrouped = preset.probes.filterNot { it.id in assigned }
     if (ungrouped.isNotEmpty()) {
         val group = groupSummary(
             id = UNGROUPED_GROUP_ID,
             name = ungroupedGroupName,
-            states = ungrouped.map { it.historyState(history[it.key], activeRunning, schedule.interval, now) },
+            states = ungrouped.map {
+                it.historyState(history[it.key], activeRunning, schedule.interval, now, network?.id)
+            },
         )
         groups += group
         probes += ungrouped.map { config ->
             ProbeListItem(
                 config,
-                config.historyState(history[config.key], activeRunning, schedule.interval, now),
+                config.historyState(history[config.key], activeRunning, schedule.interval, now, network?.id),
                 group.id,
                 group.name,
             )
@@ -110,10 +124,13 @@ private fun addGroup(
     running: Set<ProbeKey>,
     interval: Duration,
     now: Instant,
+    networkId: NetworkId?,
 ) {
     val members = group.probeIds.mapNotNull(configs::get).filter { it.id !in assigned }
     if (members.isEmpty()) return
-    val states = members.map { it.historyState(history[it.key], running, interval, now) }
+    val states = members.map {
+        it.historyState(history[it.key], running, interval, now, networkId)
+    }
     val summary = groupSummary(group.name, group.name, states)
     groups += summary
     probes += members.mapIndexed { index, config ->
@@ -159,11 +176,14 @@ private fun ProbeConfig.historyState(
     running: Set<ProbeKey>,
     interval: Duration,
     now: Instant,
+    networkId: NetworkId?,
 ): ProbeState {
-    val current = history?.current
+    // The history flow and the current network can update on different frames. Never attach a row
+    // captured on another network to the current network's state.
+    val current = history?.current?.takeIf { networkId == null || it.context.networkId == networkId }
     val completed = current?.lastCompleted
     val skipped = current?.lastSkipped ?: history?.networklessSkipped?.takeIf { completed == null }
-    val context = completed?.context ?: skipped?.context ?: ProbeContext(key, null)
+    val context = completed?.context ?: skipped?.context ?: ProbeContext(key, networkId)
     val status = when (val outcome = completed?.outcome) {
         null -> ProbeStatus.UNKNOWN
         ProbeOutcome.Matched -> ProbeStatus.UP

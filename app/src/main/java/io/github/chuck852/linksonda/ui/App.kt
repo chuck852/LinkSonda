@@ -102,6 +102,7 @@ import io.github.chuck852.linksonda.ui.screens.SettingsScreen
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterUiState
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatus
+import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatusSaver
 import io.github.chuck852.linksonda.ui.theme.confirm
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -159,7 +160,7 @@ fun LinkSondaApp(
             ) ?: OverviewUiState.Empty
         }
     }
-    var confirmedAggregateStatus by remember {
+    var confirmedAggregateStatus by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
         mutableStateOf(ConfirmedAggregateStatus(currentOverview.aggregateStatus))
     }
     val executionRunning = executionState?.running?.isNotEmpty() == true

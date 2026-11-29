@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.ui.theme
 
+import androidx.compose.runtime.saveable.Saver
 import io.github.chuck852.linksonda.domain.AggregateStatus
 
 /** How the app derives the root Material color scheme from the confirmed aggregate status. */
@@ -35,3 +36,18 @@ fun ConfirmedAggregateStatus.confirm(
     candidate: AggregateStatus,
     running: Boolean,
 ): ConfirmedAggregateStatus = if (running) this else ConfirmedAggregateStatus(candidate)
+
+/**
+ * Keeps the confirmed status across configuration changes and process recreation.
+ *
+ * Without a saveable holder a rotation during a manual run recreates the composition with the live
+ * (unconfirmed) candidate and the root theme flashes to a transient status.
+ */
+val ConfirmedAggregateStatusSaver: Saver<ConfirmedAggregateStatus, String> = Saver(
+    save = { status -> status.value.name },
+    restore = { name ->
+        ConfirmedAggregateStatus(
+            AggregateStatus.entries.firstOrNull { it.name == name } ?: AggregateStatus.UNKNOWN,
+        )
+    },
+)
