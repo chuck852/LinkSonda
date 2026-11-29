@@ -104,6 +104,7 @@ import io.github.chuck852.linksonda.updater.UpdaterUiState
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatus
 import io.github.chuck852.linksonda.ui.theme.ConfirmedAggregateStatusSaver
 import io.github.chuck852.linksonda.ui.theme.confirm
+import io.github.chuck852.linksonda.ui.theme.initialConfirmedAggregateStatus
 import java.time.Instant
 import kotlinx.coroutines.delay
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
@@ -126,6 +127,9 @@ fun LinkSondaApp(
     firstRunProfiles: List<FirstRunProfile> = emptyList(),
     updaterState: UpdaterUiState = UpdaterUiState(),
     updaterActions: UpdaterActions = UpdaterActions(),
+    // Authoritative app-scoped state from ProbeExecutionCoordinator. Null means the execution
+    // engine is not connected in this build. With an engine, pass its current value (never a
+    // transient null) so a run in flight is not mistaken for idle after recreation.
     executionState: ProbeExecutionState? = null,
     executionHistory: Map<ProbeKey, ProbeHistoryState> = emptyMap(),
     recentHistory: Map<ProbeKey, List<ProbeResult>> = emptyMap(),
@@ -160,10 +164,12 @@ fun LinkSondaApp(
             ) ?: OverviewUiState.Empty
         }
     }
-    var confirmedAggregateStatus by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
-        mutableStateOf(ConfirmedAggregateStatus(currentOverview.aggregateStatus))
-    }
     val executionRunning = executionState?.running?.isNotEmpty() == true
+    var confirmedAggregateStatus by rememberSaveable(stateSaver = ConfirmedAggregateStatusSaver) {
+        mutableStateOf(
+            initialConfirmedAggregateStatus(currentOverview.aggregateStatus, executionRunning),
+        )
+    }
     LaunchedEffect(currentOverview.aggregateStatus, executionRunning) {
         confirmedAggregateStatus = confirmedAggregateStatus.confirm(
             currentOverview.aggregateStatus,
