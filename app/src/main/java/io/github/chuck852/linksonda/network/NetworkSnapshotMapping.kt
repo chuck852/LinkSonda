@@ -51,6 +51,6 @@ internal fun networkIdFor(
     val digest = java.security.MessageDigest.getInstance("SHA-256")
         .digest(material.toByteArray(Charsets.UTF_8))
         .take(8)
-        .joinToString("") { byte -> "%02x".format(byte) }
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
     return NetworkId("android:$digest")
 }
