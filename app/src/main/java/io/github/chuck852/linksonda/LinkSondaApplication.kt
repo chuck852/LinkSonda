@@ -67,25 +67,7 @@ class LinkSondaApplication : Application() {
         )
     }
 
-    private val runnerRegistry by lazy {
-        val dns = DnsProbeRunner()
-        val http = HttpProbeRunner()
-        val secureDns = SecureDnsProbeRunner()
-        val socket = SocketProbeRunner()
-        val icmp = IcmpProbeRunner()
-        ProbeRunnerRegistry(
-            mapOf<KClass<out ProbeRequest>, ProbeRunner>(
-                ProbeRequest.SystemDns::class to dns,
-                ProbeRequest.DirectDns::class to dns,
-                ProbeRequest.Http::class to http,
-                ProbeRequest.DnsOverHttps::class to secureDns,
-                ProbeRequest.DnsOverTls::class to secureDns,
-                ProbeRequest.TcpConnect::class to socket,
-                ProbeRequest.TlsHandshake::class to socket,
-                ProbeRequest.IcmpEcho::class to icmp,
-            ),
-        )
-    }
+    private val runnerRegistry by lazy { productionRunnerRegistry() }
 
     /** The only production execution entry point; the admission controller stays private. */
     val probeExecutionGateway: ProbeExecutionGateway by lazy {
@@ -137,4 +119,25 @@ class LinkSondaApplication : Application() {
         const val DATABASE_NAME = "linksonda.db"
         const val ADMISSION_FILE_NAME = "probe-admission.json"
     }
+}
+
+/** The production registry is a single mapping shared by the application and its wiring test. */
+internal fun productionRunnerRegistry(): ProbeRunnerRegistry {
+    val dns = DnsProbeRunner()
+    val http = HttpProbeRunner()
+    val secureDns = SecureDnsProbeRunner()
+    val socket = SocketProbeRunner()
+    val icmp = IcmpProbeRunner()
+    return ProbeRunnerRegistry(
+        mapOf<KClass<out ProbeRequest>, ProbeRunner>(
+            ProbeRequest.SystemDns::class to dns,
+            ProbeRequest.DirectDns::class to dns,
+            ProbeRequest.Http::class to http,
+            ProbeRequest.DnsOverHttps::class to secureDns,
+            ProbeRequest.DnsOverTls::class to secureDns,
+            ProbeRequest.TcpConnect::class to socket,
+            ProbeRequest.TlsHandshake::class to socket,
+            ProbeRequest.IcmpEcho::class to icmp,
+        ),
+    )
 }
