@@ -5,6 +5,10 @@ import kotlinx.coroutines.flow.Flow
 
 enum class ProbeMode { MANUAL, BACKGROUND }
 
+enum class ProbeProtocol { TCP, TLS, HTTP, HTTPS, DNS_SYSTEM, DNS_UDP, DNS_TCP, DOH, DOT, ICMP }
+
+enum class ProbeAttemptRole { PRIMARY, DNS_BOOTSTRAP, REDIRECT, TRANSPORT, FALLBACK }
+
 data class ProbeRunRequest(
     val config: ProbeConfig,
     val network: NetworkSnapshot,
@@ -13,8 +17,32 @@ data class ProbeRunRequest(
     val context: ProbeContext get() = ProbeContext(config.key, network.id)
 }
 
-data class ProbeAttempt(val endpointKey: String, val infrastructureKey: String) {
-    init { require(endpointKey.isNotBlank() && infrastructureKey.isNotBlank()) }
+data class ProbeAttempt(
+    val targetKey: String,
+    val protocol: ProbeProtocol,
+    val role: ProbeAttemptRole,
+    val endpointKey: String,
+    val infrastructureKey: String,
+) {
+    init {
+        require(
+            targetKey.isNotBlank() &&
+                endpointKey.isNotBlank() &&
+                infrastructureKey.isNotBlank(),
+        )
+    }
+
+    @Deprecated(
+        "Use the concrete target/protocol/role constructor; this shim is removed before #23 merge",
+        level = DeprecationLevel.WARNING,
+    )
+    constructor(endpointKey: String, infrastructureKey: String) : this(
+        targetKey = endpointKey,
+        protocol = ProbeProtocol.TCP,
+        role = ProbeAttemptRole.PRIMARY,
+        endpointKey = endpointKey,
+        infrastructureKey = infrastructureKey,
+    )
 }
 
 sealed interface AdmissionDecision {
@@ -27,6 +55,13 @@ sealed interface AdmissionDecision {
 /** A run-scoped view of the shared admission policy. Each grant accounts for one outbound attempt. */
 fun interface ProbeAdmission {
     suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision
+
+    /** No default arguments. Report the exact attempt and the observed delay. */
+    suspend fun reportRestriction(
+        attempt: ProbeAttempt,
+        reason: RestrictionReason,
+        retryAt: Instant?,
+    ) = Unit
 }
 
 interface ProbeRunner {
