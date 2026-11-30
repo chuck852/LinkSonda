@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_composite_russia">Russia — network status</string>
+    <string name="profile_composite_choice_summary">Basic and extended checks. Some Russian web directions have no qualified checks yet.</string>
+    <string name="profile_composite_select">Use and edit profile</string>
+    <string name="profile_composite_edit_instance">Open and edit profile</string>
+    <string name="profile_composite_coverage">Profile coverage</string>
+    <string name="profile_composite_coverage_summary">Basic %1$d · Extended %2$d configured checks</string>
+    <string name="profile_composite_region_note">The region defines the choice of targets. The measurement uses this device and its current network.</string>
+    <string name="profile_composite_missing">Directions without an enabled qualified control: %1$s</string>
+    <string name="profile_composite_template_version">Template version %1$d</string>
+    <string name="profile_composite_update_title">Template version %1$d is available</string>
+    <string name="profile_composite_update_added">Added as disabled checks: %1$s</string>
+    <string name="profile_composite_update_retained">Existing checks kept with your settings: %1$s</string>
+    <string name="profile_composite_apply_update">Apply template update</string>
+    <string name="profile_composite_extended_only">Extended run only</string>
+    <string name="profile_composite_move_basic">Include in the basic run</string>
+    <string name="profile_composite_move_extended">Move to the extended run</string>
+    <string name="profile_composite_group_ru_public_web">Russian public websites</string>
+    <string name="profile_composite_group_ru_operator_web">destinations from operator lists</string>
+    <string name="profile_composite_group_system_dns">system DNS</string>
+    <string name="profile_composite_group_ru_hosting">Russian hosting TLS</string>
+    <string name="profile_composite_group_external_https">external HTTPS</string>
+    <string name="profile_composite_group_independent_dns">independent DNS</string>
+</resources>

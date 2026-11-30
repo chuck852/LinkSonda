@@ -5,6 +5,10 @@ import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverHttps
 import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverTls
 import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
+import io.github.chuck852.linksonda.domain.HttpMethod
+import io.github.chuck852.linksonda.domain.ProbeRequest.Http
+import io.github.chuck852.linksonda.domain.ProbeRequest.TlsHandshake
+import io.github.chuck852.linksonda.domain.TlsVersion
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -39,7 +43,7 @@ class BuiltInCatalogTest {
             entries.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet(),
             BuiltInCatalog.targets.map { it.catalogId }.toSet(),
         )
-        assertEquals(30, BuiltInCatalog.targets.size)
+        assertEquals(32, BuiltInCatalog.targets.size)
 
         entries.forEach { element ->
             val entry = element.jsonObject
@@ -82,7 +86,7 @@ class BuiltInCatalogTest {
     @Test
     fun exposesOnlyManualApprovedPresetsOutsideQuad9() {
         val exposed = BuiltInCatalog.targets.filter(CatalogTarget::exposed)
-        assertEquals(11, exposed.size)
+        assertEquals(13, exposed.size)
         assertTrue(exposed.all { it.approval == ProbeEndpointApproval.MANUAL_ONLY })
         assertTrue(exposed.none { it.blockedRegions.isNotEmpty() })
         assertTrue(exposed.none { it.catalogId.startsWith("quad9-") })
@@ -99,6 +103,8 @@ class BuiltInCatalogTest {
                 "yandex-dns-udp",
                 "yandex-dns-dot",
                 "yandex-dns-doh",
+                "selectel-speedtest-tls",
+                "github-zen-https",
             ),
             exposed.map { it.catalogId }.toSet(),
         )
@@ -125,7 +131,7 @@ class BuiltInCatalogTest {
         assertEquals(853, dot.resolver.port)
         assertEquals("one.one.one.one", dot.serverName)
 
-        BuiltInCatalog.exposedTargets.forEach { target ->
+        BuiltInCatalog.exposedTargets.filter { it.protocol in setOf("DNS_UDP", "DOT", "DOH") }.forEach { target ->
             val config = target.config ?: error("missing config for ${target.catalogId}")
             val host = target.address.substringBefore(':')
             when (target.protocol) {
@@ -147,6 +153,30 @@ class BuiltInCatalogTest {
                 else -> error("unexpected exposed protocol ${target.protocol}")
             }
         }
+    }
+
+    @Test
+    fun webControlsUseDistinctManualGroupsAndExactLightweightContracts() {
+        val tls = BuiltInCatalog.targets.single { it.catalogId == "selectel-speedtest-tls" }
+        val https = BuiltInCatalog.targets.single { it.catalogId == "github-zen-https" }
+        assertEquals("selectel-speedtest", tls.admissionGroup)
+        assertEquals("github-rest-meta", https.admissionGroup)
+        listOf(tls, https).forEach {
+            assertEquals(ProbeEndpointApproval.MANUAL_ONLY, it.approval)
+            assertEquals(4, it.limits.endpointDailyLimit)
+            assertEquals(4, it.limits.groupDailyLimit)
+            assertEquals(300L, it.limits.minimumInterval?.inWholeSeconds)
+        }
+        val handshake = tls.config!!.request as TlsHandshake
+        assertEquals("speedtest.selectel.ru", handshake.endpoint.host)
+        assertEquals(443, handshake.endpoint.port)
+        assertEquals(handshake.endpoint.host, handshake.serverName)
+        assertEquals(TlsVersion.TLS_1_2, handshake.minimumVersion)
+        val request = https.config!!.request as Http
+        assertEquals("https://api.github.com/zen", request.url.toString())
+        assertEquals(HttpMethod.GET, request.method)
+        assertEquals(200..200, request.expected.status)
+        assertNull(request.expected.bodyMarker)
     }
 
     @Test

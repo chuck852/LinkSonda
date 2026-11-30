@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.catalog.russiaNetworkTemplate
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
@@ -74,6 +75,8 @@ fun ProfileEditorScreen(
     modifier: Modifier = Modifier,
     pendingProbeId: ProbeId? = null,
     onSetProbeEnabled: ((ProbeId, Boolean) -> Unit)? = null,
+    onApplyTemplate: ((MonitoringProfile) -> Unit)? = null,
+    onSetProbeExtended: ((ProbeId, Boolean) -> Unit)? = null,
 ) {
     var state by rememberSaveable(profile.id.value, stateSaver = ProfileEditorStateSaver) {
         mutableStateOf(ProfileEditorState.from(profile))
@@ -118,6 +121,19 @@ fun ProfileEditorScreen(
                     nameError = errors[ProfileSettingsField.NAME],
                     onStateChange = { state = it },
                 )
+            }
+            if (profile.template?.id == russiaNetworkTemplate().id) {
+                item("composite-coverage") {
+                    val draft = validation.profile
+                    CompositeProfileCoverage(
+                        profile = profile,
+                        onApply = if (!isBusy && draft != null && onApplyTemplate != null) {
+                            { onApplyTemplate(russiaNetworkTemplate().update(draft)) }
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
             item("advanced") {
                 val invalid = errors.keys.any { it != ProfileSettingsField.NAME }
@@ -189,6 +205,10 @@ fun ProfileEditorScreen(
                     isBusy = isBusy,
                     isPending = probe.id == pendingProbeId,
                     onSetProbeEnabled = onSetProbeEnabled,
+                    extended = probe.id in profile.extendedProbeIds,
+                    onToggleExtended = onSetProbeExtended?.let { setExtended ->
+                        { setExtended(probe.id, probe.id !in profile.extendedProbeIds) }
+                    },
                     onEdit = { onEditCheck(probe) },
                     onDelete = { checkToDelete = probe.id.value },
                 )
@@ -375,6 +395,8 @@ private fun ProfileCheckRow(
     isBusy: Boolean,
     isPending: Boolean,
     onSetProbeEnabled: ((ProbeId, Boolean) -> Unit)?,
+    extended: Boolean,
+    onToggleExtended: (() -> Unit)?,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -393,6 +415,13 @@ private fun ProfileCheckRow(
                     )
                 }
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (extended) {
+                    Text(
+                        stringResource(R.string.profile_composite_extended_only),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (onSetProbeEnabled != null) {
                 val switchLabel = stringResource(R.string.profile_check_enabled_switch, probe.name)
@@ -418,6 +447,17 @@ private fun ProfileCheckRow(
                             onEdit()
                         },
                     )
+                    if (onToggleExtended != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(if (extended) R.string.profile_composite_move_basic else R.string.profile_composite_move_extended))
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onToggleExtended()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_delete)) },
                         onClick = {

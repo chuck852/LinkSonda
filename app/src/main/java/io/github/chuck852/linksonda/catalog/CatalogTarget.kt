@@ -12,7 +12,12 @@ import io.github.chuck852.linksonda.domain.ProbeRequest.DnsOverTls
 import io.github.chuck852.linksonda.domain.DnsExpectation
 import io.github.chuck852.linksonda.domain.DnsQuestion
 import io.github.chuck852.linksonda.domain.DnsTransport
+import io.github.chuck852.linksonda.domain.HttpExpectation
+import io.github.chuck852.linksonda.domain.HttpMethod
+import io.github.chuck852.linksonda.domain.ProbeRequest.Http
+import io.github.chuck852.linksonda.domain.ProbeRequest.TlsHandshake
 import io.github.chuck852.linksonda.domain.SocketEndpoint
+import io.github.chuck852.linksonda.domain.TlsVersion
 import java.net.URI
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -53,7 +58,10 @@ data class CatalogTarget(
 
 object BuiltInCatalog {
     /** Pinned to `docs/endpoints/catalog.json`; a test compares both sources. */
-    const val version: String = "2026.11.28"
+    const val version: String = "2026.11.30"
+
+    internal const val GITHUB_REST_META_GROUP = "github-rest-meta"
+    internal const val SELECTEL_SPEEDTEST_GROUP = "selectel-speedtest"
 
     val exposedTargets: List<CatalogTarget>
         get() = targets.filter { it.exposed }
@@ -270,6 +278,54 @@ object BuiltInCatalog {
             regionGroup = "RU",
             expectedResponse = "HTTP 200 with application/dns-message and a valid DNS answer; errors use DNS RCODE, and HTTP 403/429/503 stop the group.",
             config = dnsOverHttps("yandex-dns-doh", "https://common.dot.dns.yandex.net/dns-query"),
+            exposed = true,
+        ),
+        target(
+            id = "selectel-speedtest-tls",
+            name = "Selectel Speedtest (TLS)",
+            protocol = "TLS",
+            address = "speedtest.selectel.ru:443",
+            group = SELECTEL_SPEEDTEST_GROUP,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
+            minimumIntervalSeconds = 300,
+            endpointDailyLimit = 4,
+            groupDailyLimit = 4,
+            regionGroup = "RU",
+            expectedResponse = "TLS 1.2 or newer with a trusted certificate for speedtest.selectel.ru. No HTTP request or download.",
+            config = ProbeConfig(
+                id = ProbeId("catalog:selectel-speedtest-tls"),
+                name = "Selectel Speedtest (TLS)",
+                request = TlsHandshake(
+                    endpoint = SocketEndpoint("speedtest.selectel.ru", 443),
+                    serverName = "speedtest.selectel.ru",
+                    minimumVersion = TlsVersion.TLS_1_2,
+                ),
+                timeout = 5.seconds,
+            ),
+            exposed = true,
+        ),
+        target(
+            id = "github-zen-https",
+            name = "GitHub REST (HTTPS)",
+            protocol = "HTTPS",
+            address = "https://api.github.com/zen",
+            group = GITHUB_REST_META_GROUP,
+            approval = ProbeEndpointApproval.MANUAL_ONLY,
+            minimumIntervalSeconds = 300,
+            endpointDailyLimit = 4,
+            groupDailyLimit = 4,
+            regionGroup = "GLOBAL",
+            expectedResponse = "HTTP 200 from a trusted HTTPS connection. The response body is not read.",
+            config = ProbeConfig(
+                id = ProbeId("catalog:github-zen-https"),
+                name = "GitHub REST (HTTPS)",
+                request = Http(
+                    url = URI("https://api.github.com/zen"),
+                    method = HttpMethod.GET,
+                    expected = HttpExpectation(200..200),
+                ),
+                timeout = 5.seconds,
+            ),
             exposed = true,
         ),
     ) + disabledTargets
