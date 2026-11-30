@@ -44,10 +44,14 @@ data class ProfileEditorState(
     val consecutiveSuccesses: String = "2",
     val notificationsEnabled: Boolean = false,
     val repeatMinutes: String = "30",
+    val customInterval: String? = null,
 ) {
     init {
         require(profileId.isNotBlank())
     }
+
+    val configuredInterval: Long?
+        get() = if (customInterval == null) intervalSeconds else customInterval.trim().toLongOrNull()
 
     fun validate(base: MonitoringProfile): ProfileEditorValidation {
         val errors = linkedMapOf<ProfileSettingsField, ProfileSettingsError>()
@@ -55,7 +59,8 @@ data class ProfileEditorState(
         if (trimmedName.isEmpty()) {
             errors[ProfileSettingsField.NAME] = ProfileSettingsError.REQUIRED
         }
-        if (intervalSeconds !in PROFILE_ALLOWED_INTERVALS) {
+        val interval = configuredInterval
+        if (interval == null || interval !in 10L..86400L) {
             errors[ProfileSettingsField.INTERVAL] = ProfileSettingsError.INVALID_INTERVAL
         }
         val maxConcurrent = maxConcurrentProbes.trim().toIntOrNull()
@@ -79,7 +84,7 @@ data class ProfileEditorState(
             base.copy(
                 name = trimmedName,
                 schedule = MonitoringSchedule(
-                    interval = intervalSeconds.seconds,
+                    interval = requireNotNull(interval).seconds,
                     maxConcurrentProbes = requireNotNull(maxConcurrent),
                 ),
                 thresholds = AlertThresholds(
@@ -106,6 +111,8 @@ data class ProfileEditorState(
             profileId = profile.id.value,
             name = profile.name,
             intervalSeconds = profile.schedule.interval.inWholeSeconds,
+            customInterval = profile.schedule.interval.inWholeSeconds
+                .takeUnless { it in PROFILE_INTERVAL_OPTIONS }?.toString(),
             maxConcurrentProbes = profile.schedule.maxConcurrentProbes.toString(),
             consecutiveFailures = profile.thresholds.consecutiveFailures.toString(),
             consecutiveSuccesses = profile.thresholds.consecutiveSuccesses.toString(),
@@ -115,9 +122,7 @@ data class ProfileEditorState(
     }
 }
 
-/** 10 s is visible but unavailable until approved endpoints exist; see docs/PROBE_POLICY.md. */
 val PROFILE_INTERVAL_OPTIONS = listOf(10L, 60L, 300L)
-val PROFILE_ALLOWED_INTERVALS = setOf(60L, 300L)
 const val PROFILE_MAX_CONCURRENCY = 4
 const val PROFILE_MAX_THRESHOLD = 10
 const val PROFILE_MAX_REPEAT_MINUTES = 1440
@@ -128,6 +133,7 @@ val ProfileEditorStateSaver = androidx.compose.runtime.saveable.mapSaver<Profile
             "profileId" to state.profileId,
             "name" to state.name,
             "intervalSeconds" to state.intervalSeconds,
+            "customInterval" to state.customInterval,
             "maxConcurrentProbes" to state.maxConcurrentProbes,
             "consecutiveFailures" to state.consecutiveFailures,
             "consecutiveSuccesses" to state.consecutiveSuccesses,
@@ -140,6 +146,7 @@ val ProfileEditorStateSaver = androidx.compose.runtime.saveable.mapSaver<Profile
             profileId = values["profileId"] as? String ?: "profile",
             name = values["name"] as? String ?: "",
             intervalSeconds = values["intervalSeconds"] as? Long ?: 60L,
+            customInterval = values["customInterval"] as? String,
             maxConcurrentProbes = values["maxConcurrentProbes"] as? String ?: "4",
             consecutiveFailures = values["consecutiveFailures"] as? String ?: "3",
             consecutiveSuccesses = values["consecutiveSuccesses"] as? String ?: "2",

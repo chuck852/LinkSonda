@@ -101,7 +101,7 @@
     <string name="diagnostics_service_basis">An HTTP 5xx response reached the device. Its status code failed the check’s expectation.</string>
     <string name="diagnostics_service_limit">A server or an intermediary may have returned the response. The observation describes this request. Wider availability remains unknown.</string>
     <string name="diagnostics_service_insufficient">Insufficient evidence. A fresh HTTP 5xx response that fails the expected status would support this explanation.</string>
-    <string name="execution_busy">Another manual run is in progress</string>
+    <string name="execution_busy">A check is already running</string>
 
     <string name="checks_empty_title">No checks yet</string>
     <string name="checks_empty_body">Checks will appear after a profile is configured.</string>
@@ -380,8 +380,6 @@
     <string name="settings_state_selected">Selected</string>
 
     <string name="settings_monitoring_title">Monitoring</string>
-    <string name="settings_monitoring_switch">Background monitoring</string>
-    <string name="settings_monitoring_unavailable">The monitoring engine is not connected in this build. No background checks run yet.</string>
     <string name="settings_notifications_title">Notifications</string>
     <string name="settings_notifications_switch">Incident notifications</string>
     <string name="settings_notifications_body">Android permission is requested only when you turn this on. Other app features do not depend on it.</string>
@@ -533,7 +531,7 @@
     <string name="profile_saving">Saving…</string>
     <string name="profile_interval_label">Configured monitoring interval</string>
     <string name="profile_interval_option">%1$d s</string>
-    <string name="profile_interval_10_note">10 s is reserved for your own or explicitly allowed endpoints. It stays disabled until that catalog is verified.</string>
+    <string name="profile_interval_10_note">The cycle interval is separate from a target’s cooldown and attempt budget.</string>
     <string name="profile_concurrency_label">Max concurrent checks (1–4)</string>
     <string name="profile_failures_label">Failures to DOWN (1–10)</string>
     <string name="profile_successes_label">Successes to recover (1–10)</string>
@@ -563,7 +561,7 @@
     <string name="profile_check_update_failed">The check setting could not be saved.</string>
     <string name="profile_check_enabled_switch">Include %1$s in profile runs</string>
     <string name="profile_error_required">Required.</string>
-    <string name="profile_error_interval">Use 60 or 300 seconds. 10 seconds is not available yet.</string>
+    <string name="profile_error_interval">Enter an interval between 10 and 86400 seconds.</string>
     <string name="profile_error_concurrency">Enter a number from 1 to 4.</string>
     <string name="profile_error_threshold">Enter a number from 1 to 10.</string>
     <string name="profile_error_repeat">Enter 1 to 1440 minutes.</string>

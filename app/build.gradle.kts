@@ -39,6 +39,16 @@ android {
         manifestPlaceholders["updaterTestSource"] = updaterTestUrl.isNotBlank().toString()
     }
 
+    buildTypes {
+        debug {
+            buildConfigField(
+                "boolean",
+                "MONITORING_FIXTURE",
+                (providers.gradleProperty("monitoringFixture").orNull == "true").toString(),
+            )
+        }
+    }
+
     buildFeatures {
         buildConfig = true
         compose = true

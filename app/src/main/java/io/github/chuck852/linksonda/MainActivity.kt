@@ -32,6 +32,7 @@ import io.github.chuck852.linksonda.ui.LinkSondaApp
 import io.github.chuck852.linksonda.ui.checks.ProbeTestOutcome
 import io.github.chuck852.linksonda.ui.execution.ProbeExecutionActions
 import io.github.chuck852.linksonda.ui.execution.ProbeExecutionViewModel
+import io.github.chuck852.linksonda.ui.overview.MonitoringActions
 import io.github.chuck852.linksonda.ui.screens.UpdaterActions
 import io.github.chuck852.linksonda.updater.UpdaterScheduler
 import kotlinx.coroutines.CancellationException
@@ -41,6 +42,11 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var settingsStore: SettingsStore
+
+    override fun onResume() {
+        super.onResume()
+        (application as LinkSondaApplication).monitoring.refreshNotificationVisibility()
+    }
 
     private val executionViewModel: ProbeExecutionViewModel by viewModels {
         object : ViewModelProvider.Factory {
@@ -107,10 +113,16 @@ class MainActivity : ComponentActivity() {
             val activeNetworkContext by application.activeNetworkContext.collectAsState()
             val statusNetwork by application.statusNetwork.collectAsState()
             val profileStatus by application.profileStatus.collectAsState()
+            val monitoringState by application.monitoring.state.collectAsState()
             val activeStoredProfile = remember(storedProfiles, settings.selectedProfileId) {
                 storedProfiles.firstOrNull { it.definition.id.value == settings.selectedProfileId }
             }
             val activeProfile = activeStoredProfile?.definition
+            val monitoringEligible = remember(activeProfile) {
+                activeProfile?.let { profile ->
+                    profile.preset.probes.any { it.id !in profile.disabledProbeIds && application.isBackgroundApproved(it) }
+                } == true
+            }
             val currentStatus = remember(profileStatus, activeStoredProfile, statusNetwork) {
                 profileStatus?.takeIf { it.sessionId == statusNetwork?.id }
                     ?.let { status -> activeStoredProfile?.let(status::forProfile) }
@@ -157,6 +169,7 @@ class MainActivity : ComponentActivity() {
                         executionViewModel.retry(profileId, config, ProbeMode.MANUAL)
                     },
                     cancel = executionViewModel::cancel,
+                    cancelManual = executionViewModel::cancelManual,
                     test = { profileId, config ->
                         executionViewModel.test(profileId, config)?.let { outcome ->
                             ProbeTestOutcome(
@@ -176,6 +189,16 @@ class MainActivity : ComponentActivity() {
                 executionState = executionState,
                 currentNetwork = activeNetworkContext.snapshot,
                 networkKnownOffline = activeNetworkContext.knownOffline,
+                monitoringState = monitoringState,
+                monitoringEligible = monitoringEligible,
+                monitoringActions = MonitoringActions(
+                    start = activeProfile?.let { profile ->
+                        { scope.launch { application.monitoring.start(profile.id) } }
+                    },
+                    pause = application.monitoring::pause,
+                    resume = application.monitoring::resume,
+                    stop = application.monitoring::stop,
+                ),
                 executionHistory = executionHistory,
                 profileStatus = currentStatus,
                 recentHistory = recentHistory,

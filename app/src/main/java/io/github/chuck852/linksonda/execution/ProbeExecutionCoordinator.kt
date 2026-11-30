@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -45,24 +46,41 @@ class ProbeExecutionCoordinator(
     private val network: NetworkSnapshotProvider,
     private val scope: CoroutineScope,
     private val probeEnabled: suspend (ProfileId, ProbeId) -> Boolean?,
-    private val executeStored: (suspend (ProfileId, ProbeConfig, ProbeMode) -> Unit)? = null,
+    private val executeStored: (suspend (ProfileId, ProbeConfig, ProbeMode, String?) -> ProbeResult?)? = null,
 ) {
+    private class CancellationRequest {
+        @Volatile var requested = false
+
+        fun ensureActive() {
+            if (requested) throw CancellationException("Probe operation cancelled")
+        }
+    }
+
+    private data class OwnedRun(
+        val profileId: ProfileId,
+        val mode: ProbeMode,
+        val job: Job,
+        val cancellation: CancellationRequest,
+    )
+
     private data class Progress(
-        val running: Set<ProbeKey> = emptySet(),
+        val running: Map<ProbeKey, OwnedRun> = emptyMap(),
         val errors: Map<ProbeKey, String> = emptyMap(),
     )
 
     private val progress = MutableStateFlow(Progress())
     private val jobsLock = Any()
-    private val jobs = mutableMapOf<ProbeKey, Job>()
-    private val activeProfiles = mutableSetOf<ProfileId>()
+    private val activeProfiles = mutableMapOf<ProfileId, OwnedRun>()
+    private val executionSlots = Semaphore(MAX_CONCURRENT_OPERATIONS)
 
     val state: StateFlow<ProbeExecutionState> =
         combine(network.current, progress) { snapshot, current ->
             ProbeExecutionState(
                 currentNetwork = snapshot,
-                running = current.running,
+                running = current.running.keys,
                 errors = current.errors,
+                manualRunning = current.running.filterValues { it.mode == ProbeMode.MANUAL }
+                    .mapValues { (_, run) -> run.profileId },
             )
         }.stateIn(
             scope = scope,
@@ -74,32 +92,35 @@ class ProbeExecutionCoordinator(
         val checks = profile.preset.probes.filterNot { it.id in profile.disabledProbeIds }
         if (checks.isEmpty()) return
         val keys = checks.map { it.key }
-        val started = synchronized(jobsLock) { activeProfiles.add(profile.id) }
-        if (!started) {
-            rejectBusy(keys)
+        val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
+        val cancellation = CancellationRequest()
+        val batch = scope.launch(start = CoroutineStart.LAZY) {
+            checks.mapNotNull { config ->
+                start(this, profile.id, config, mode, semaphore, joinExisting = true, batchCancellation = cancellation)
+            }.joinAll()
+        }
+        val registered = synchronized(jobsLock) {
+            val existing = activeProfiles.putIfAbsent(profile.id, OwnedRun(profile.id, mode, batch, cancellation))
+            if (existing != null) rejectBusy(keys)
+            existing == null
+        }
+        if (!registered) {
+            batch.cancel()
             return
         }
-        val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
-        scope.launch {
-            try {
-                checks.mapNotNull { config ->
-                    start(profile.id, config, mode, semaphore, joinExisting = true)
-                }.joinAll()
-            } finally {
-                clearBusy(keys)
-                synchronized(jobsLock) { activeProfiles.remove(profile.id) }
+        batch.invokeOnCompletion {
+            synchronized(jobsLock) {
+                if (activeProfiles[profile.id]?.job === batch) {
+                    clearBusy(keys)
+                    activeProfiles.remove(profile.id)
+                }
             }
         }
+        batch.start()
     }
 
     fun retry(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) {
-        scope.launch {
-            if (synchronized(jobsLock) { jobs[config.key] } != null) {
-                rejectBusy(setOf(config.key))
-                return@launch
-            }
-            start(profileId, config, mode, semaphore = null, joinExisting = false)?.join()
-        }
+        start(scope, profileId, config, mode, semaphore = null, joinExisting = false)
     }
 
     private fun rejectBusy(keys: Collection<ProbeKey>) {
@@ -117,15 +138,68 @@ class ProbeExecutionCoordinator(
     }
 
     fun cancel(key: ProbeKey) {
-        synchronized(jobsLock) { jobs[key] }?.cancel()
+        val run = synchronized(jobsLock) {
+            progress.value.running[key]?.also { it.cancellation.requested = true }
+        }
+        run?.job?.cancel()
+    }
+
+    fun cancelManual(profileId: ProfileId) {
+        val manual = synchronized(jobsLock) {
+            val batch = activeProfiles[profileId]?.takeIf { it.mode == ProbeMode.MANUAL }
+            val probes = progress.value.running.values.filter {
+                it.profileId == profileId && it.mode == ProbeMode.MANUAL
+            }
+            // Mark every owner before cancelling any Job. A permit released by the first
+            // cancelled job can resume another member before cancellation reaches that child.
+            (listOfNotNull(batch) + probes).onEach { it.cancellation.requested = true }
+        }
+        manual.forEach { it.job.cancel() }
+    }
+
+    /** The operation is a child of the worker. Its own cancellation leaves that worker available. */
+    internal suspend fun runBackground(profileId: ProfileId, config: ProbeConfig, sessionId: String): ProbeResult? = try {
+        coroutineScope {
+            val owner = checkNotNull(currentCoroutineContext()[Job])
+            val key = config.key
+            val cancellation = CancellationRequest()
+            if (register(key, OwnedRun(profileId, ProbeMode.BACKGROUND, owner, cancellation)) != null) {
+                return@coroutineScope null
+            }
+            try {
+                if (!executionSlots.tryAcquire()) return@coroutineScope null
+                try {
+                    currentCoroutineContext().ensureActive()
+                    cancellation.ensureActive()
+                    execute(profileId, config, ProbeMode.BACKGROUND, sessionId)
+                } finally {
+                    executionSlots.release()
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                progress.update { it.copy(errors = it.errors + (key to error.displayMessage())) }
+                null
+            } finally {
+                finish(key, owner)
+            }
+        }
+    } catch (_: CancellationException) {
+        // The child scope has already joined its work. A cancelled worker still propagates
+        // parent cancellation so Pause and Stop wait for the entire cycle to unwind.
+        currentCoroutineContext().ensureActive()
+        null
     }
 
     suspend fun test(profileId: ProfileId?, config: ProbeConfig): ProbeExecutionOutcome? =
         withContext(Dispatchers.IO) {
-            if (profileId != null && probeEnabled(profileId, config.id) == false) {
-                return@withContext null
+            executionSlots.withPermit {
+                if (profileId != null && probeEnabled(profileId, config.id) == false) {
+                    return@withPermit null
+                }
+                gateway.execute(config, ProbeMode.MANUAL)
             }
-            gateway.execute(config, ProbeMode.MANUAL)
         }
 
     fun observeState(keys: Set<ProbeKey>): Flow<Map<ProbeKey, ProbeHistoryState>> =
@@ -145,19 +219,31 @@ class ProbeExecutionCoordinator(
             }
 
     private fun start(
+        ownerScope: CoroutineScope,
         profileId: ProfileId,
         config: ProbeConfig,
         mode: ProbeMode,
         semaphore: Semaphore?,
         joinExisting: Boolean,
+        batchCancellation: CancellationRequest? = null,
     ): Job? {
+        if (batchCancellation?.requested == true) return null
         val key = config.key
-        val job = scope.launch(start = CoroutineStart.LAZY) {
+        val cancellation = CancellationRequest()
+        suspend fun executeWithSlot() {
+            executionSlots.withPermit {
+                currentCoroutineContext().ensureActive()
+                cancellation.ensureActive()
+                batchCancellation?.ensureActive()
+                execute(profileId, config, mode)
+            }
+        }
+        val job = ownerScope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (semaphore == null) {
-                    execute(profileId, config, mode)
+                    executeWithSlot()
                 } else {
-                    semaphore.withPermit { execute(profileId, config, mode) }
+                    semaphore.withPermit { executeWithSlot() }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -168,53 +254,56 @@ class ProbeExecutionCoordinator(
                 finish(key, currentCoroutineContext()[Job])
             }
         }
-        val existing = synchronized(jobsLock) {
-            val current = jobs[key]
-            if (current != null) {
-                if (!joinExisting) {
-                    progress.update { it.copy(errors = it.errors + (key to BUSY_ERROR)) }
-                }
-                current
-            } else {
-                jobs[key] = job
-                progress.update { it.copy(running = it.running + key, errors = it.errors - key) }
-                null
-            }
-        }
+        val existing = register(key, OwnedRun(profileId, mode, job, cancellation), reportBusy = !joinExisting)
         if (existing != null) {
             job.cancel()
-            return if (joinExisting) existing else null
+            return existing.job.takeIf { joinExisting && existing.profileId == profileId && existing.mode == mode }
         }
         job.invokeOnCompletion { finish(key, job) }
         job.start()
         return job
     }
 
+    private fun register(key: ProbeKey, run: OwnedRun, reportBusy: Boolean = false): OwnedRun? =
+        synchronized(jobsLock) {
+            val existing = progress.value.running[key]
+            if (existing == null) {
+                progress.update { it.copy(running = it.running + (key to run), errors = it.errors - key) }
+            } else if (reportBusy) {
+                rejectBusy(listOf(key))
+            }
+            existing
+        }
+
     private fun finish(key: ProbeKey, job: Job?) {
         if (job == null) return
-        val removed = synchronized(jobsLock) {
-            if (jobs[key] === job) {
-                jobs.remove(key)
-                progress.update { it.copy(running = it.running - key) }
-                true
-            } else {
-                false
+        synchronized(jobsLock) {
+            if (progress.value.running[key]?.job === job) {
+                progress.update { current ->
+                    current.copy(
+                        running = current.running - key,
+                        errors = if (current.errors[key] == BUSY_ERROR) current.errors - key else current.errors,
+                    )
+                }
             }
         }
-        if (removed) clearBusy(setOf(key))
     }
 
-    private suspend fun execute(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) {
+    private suspend fun execute(
+        profileId: ProfileId,
+        config: ProbeConfig,
+        mode: ProbeMode,
+        expectedSessionId: String? = null,
+    ): ProbeResult? {
         // This persisted check is the start boundary. Waiting jobs can be disabled while they
         // queue for a permit. After passing the boundary a run may finish and keep its result.
-        if (executeStored != null) {
-            executeStored.invoke(profileId, config, mode)
-            return
-        }
-        if (probeEnabled(profileId, config.id) != true) return
+        if (executeStored != null) return executeStored.invoke(profileId, config, mode, expectedSessionId)
+        if (expectedSessionId != null) return null
+        if (probeEnabled(profileId, config.id) != true) return null
         val outcome = gateway.execute(config, mode)
         currentCoroutineContext().ensureActive()
         results.saveResult(outcome.result, outcome.network)
+        return outcome.result
     }
 
     private fun Throwable.displayMessage(): String =
@@ -222,5 +311,6 @@ class ProbeExecutionCoordinator(
 
     companion object {
         const val BUSY_ERROR = "Another manual run is in progress"
+        private const val MAX_CONCURRENT_OPERATIONS = 4
     }
 }

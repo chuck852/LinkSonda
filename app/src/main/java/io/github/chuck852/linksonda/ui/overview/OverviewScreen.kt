@@ -63,6 +63,7 @@ fun OverviewScreen(
     onRunManualCheck: (() -> Unit)?,
     onCancelManualCheck: (() -> Unit)? = null,
     onOpenProfiles: (() -> Unit)? = null,
+    monitoringContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -79,6 +80,9 @@ fun OverviewScreen(
             item { CurrentNetworkCard(state.network) }
         }
         item { ProfileCard(state.activeProfile, onOpenProfiles) }
+        if (!state.isDemo && monitoringContent != null) {
+            item { monitoringContent() }
+        }
 
         item { SectionHeader(stringResource(R.string.overview_groups_title)) }
         if (state.groups.isEmpty()) {

@@ -38,7 +38,7 @@ A user profile copy starts with the source's switch settings and gets its own pr
 
 The configured interval is a user target, not a promise of execution frequency. A future monitoring engine and the shared admission controller may run checks less often because of endpoint policies, load limits, Doze, network changes or cooldowns. The editor shows both the configured interval and this distinction.
 
-The interval choices are 60 s and 300 s. The 10 s option is visible but disabled: `docs/PROBE_POLICY.md` allows 10 s only for the user's own or explicitly allowed endpoints, and the catalog presets use the 300 s endpoint minimum. The language is UI copy, not a hidden runtime fallback.
+Cycle presets are 10 s, 60 s and 300 s. A custom cycle accepts 10 to 86400 whole seconds. Target admission and cooldown still apply to every attempt. For the #27 build, the production catalog and ordinary custom targets have no background approval.
 
 Groups are created with their first check. A group can be renamed; it disappears when its last check is removed. Existing ungrouped checks are shown in a localized "Ungrouped" group without changing the stored profile. The effective settings card shows the configured interval and concurrency limit, and states that actual execution can be less frequent.
 
@@ -59,7 +59,7 @@ Saving, copying or activating a profile starts no requests or background work. T
 Covered by JVM tests:
 
 - `ProfileOperationsTest`: defaults, deep-copy independence, new probe ids/revisions, add/replace/move, empty-group removal, rename rules.
-- `ProfileEditorStateTest`: round-trip, valid settings, blocked 10 s interval, field errors.
+- `ProfileEditorStateTest`: round-trip, valid settings, cycle presets and custom intervals, field errors.
 - `ProfileOverviewTest`: active profile projection, groups, ungrouped checks, no invented results, empty profile.
 - `AppNavigationTest`: profile editor route and check editor target profile survive recreation.
 - `ProbeEditorStateTest`: blank group name blocks saving.

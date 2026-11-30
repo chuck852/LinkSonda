@@ -1,8 +1,21 @@
 package io.github.chuck852.linksonda
 
 import android.app.Application
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.room.Room
 import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
+import io.github.chuck852.linksonda.catalog.CatalogExecutionSource
+import io.github.chuck852.linksonda.domain.InconclusiveReason
+import io.github.chuck852.linksonda.domain.ProbeAttempt
+import io.github.chuck852.linksonda.domain.ProbeConfig
+import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
+import io.github.chuck852.linksonda.domain.ProbeMode
+import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.monitoring.MonitoringController
+import io.github.chuck852.linksonda.monitoring.MonitoringNetwork
+import io.github.chuck852.linksonda.monitoring.MonitoringScheduler
 import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
 import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
 import io.github.chuck852.linksonda.domain.ProbeRequest
@@ -10,6 +23,9 @@ import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
 import io.github.chuck852.linksonda.network.AdmissionController
+import io.github.chuck852.linksonda.network.AdmissionPolicy
+import io.github.chuck852.linksonda.network.monitoringFixtureIdentity
+import io.github.chuck852.linksonda.network.monitoringFixtureLimits
 import io.github.chuck852.linksonda.network.AndroidNetworkSnapshotProvider
 import io.github.chuck852.linksonda.network.CatalogProbeEndpointResolver
 import io.github.chuck852.linksonda.network.DnsProbeRunner
@@ -33,6 +49,7 @@ import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
 import java.time.Clock
+import kotlin.random.Random
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,26 +109,44 @@ class LinkSondaApplication : Application() {
     }
 
     private val admissionController by lazy {
+        val policy = AdmissionPolicy()
         AdmissionController(
             store = FileAdmissionStore(File(filesDir, ADMISSION_FILE_NAME)),
-            policyIndex = BuiltInCatalogExecutionSource,
+            policyIndex = executionCatalog,
+            policy = policy,
+            effectiveLimits = { identity -> monitoringFixtureLimits(identity, policy.limitsFor(identity)) },
         )
     }
+
+    private val executionCatalog = object : CatalogExecutionSource by BuiltInCatalogExecutionSource {
+        override fun policyFor(attempt: ProbeAttempt) =
+            monitoringFixtureIdentity(attempt) ?: BuiltInCatalogExecutionSource.policyFor(attempt)
+
+        override fun resolve(attempt: ProbeAttempt) = policyFor(attempt)
+    }
+    private val endpointResolver = CatalogProbeEndpointResolver(executionCatalog)
+
+    internal fun isBackgroundApproved(config: ProbeConfig): Boolean = runCatching {
+        val endpoint = endpointResolver.resolve(config)
+        endpoint.identity.approval == ProbeEndpointApproval.BACKGROUND_APPROVED &&
+            endpoint.targetKey in endpoint.identity.allowedTargets
+    }.getOrDefault(false)
 
     private val localNetworkAccess by lazy { ProbeLocalNetworkAccess.android(this) }
     private val runnerRegistry by lazy { productionRunnerRegistry(localNetworkAccess) }
 
     /** The only production execution entry point; the admission controller stays private. */
-    val probeExecutionGateway: ProbeExecutionGateway by lazy {
+    private val probeExecutionService by lazy {
         ProbeExecutionService(
             registry = runnerRegistry,
             captureNetwork = networkSnapshotProvider::captureSession,
-            resolver = CatalogProbeEndpointResolver(BuiltInCatalogExecutionSource),
+            resolver = endpointResolver,
             gate = admissionController,
             clock = Clock.systemUTC(),
             localAccess = localNetworkAccess,
         )
     }
+    val probeExecutionGateway: ProbeExecutionGateway get() = probeExecutionService
 
     val probeExecutionCoordinator: ProbeExecutionCoordinator by lazy {
         ProbeExecutionCoordinator(
@@ -121,13 +156,56 @@ class LinkSondaApplication : Application() {
             network = networkSnapshotProvider,
             scope = applicationScope,
             probeEnabled = profileRepository::probeEnabled,
-            executeStored = stored@{ profileId, config, mode ->
-                val run = resultRepository.statusRun(profileId, config.key) ?: return@stored
-                val outcome = probeExecutionGateway.execute(config, mode)
+            executeStored = stored@{ profileId, config, mode, expectedSessionId ->
+                val run = resultRepository.statusRun(profileId, config.key) ?: return@stored null
+                val background = mode == ProbeMode.BACKGROUND
+                if (background && settingsStore.settings.value.selectedProfileId != profileId.value) return@stored null
+                val power = if (background) getSystemService(PowerManager::class.java) else null
+                val idleBefore = power?.isDeviceIdleMode == true
+                val outcome = if (background) {
+                    expectedSessionId ?: return@stored null
+                    probeExecutionService.executeInSession(config, expectedSessionId) ?: return@stored null
+                } else {
+                    probeExecutionGateway.execute(config, mode)
+                }
+                val result = outcome.result
+                val recorded = if (result is ProbeResult.Completed && result.outcome is ProbeOutcome.Failed &&
+                    (idleBefore || power?.isDeviceIdleMode == true)
+                ) {
+                    outcome.copy(result = result.copy(outcome = ProbeOutcome.Inconclusive(InconclusiveReason.DOZE)))
+                } else {
+                    outcome
+                }
                 currentCoroutineContext().ensureActive()
-                resultRepository.saveRun(outcome, run) { statusNetwork.value?.id }
+                resultRepository.saveRun(recorded, run, mode) { statusNetwork.value?.id }
+                recorded.result
             },
         )
+    }
+
+    internal val monitoring by lazy {
+        val network = combine(statusNetwork, activeNetworkContext) { session, context ->
+            MonitoringNetwork(
+                sessionId = session?.id?.takeIf { session.networkId == context.snapshot?.id },
+                knownOffline = context.knownOffline,
+            )
+        }.stateIn(applicationScope, SharingStarted.Eagerly, MonitoringNetwork())
+        val selectedProfile = settingsStore.settings.map { it.selectedProfileId?.let(::ProfileId) }
+            .stateIn(applicationScope, SharingStarted.Eagerly, settingsStore.current().selectedProfileId?.let(::ProfileId))
+        val scheduler = MonitoringScheduler(
+            elapsedMillis = SystemClock::elapsedRealtime,
+            jitterMillis = { maximum -> Random.nextLong(maximum + 1) },
+            loadProfile = profileRepository::readProfile,
+            isApproved = ::isBackgroundApproved,
+            runProbe = probeExecutionCoordinator::runBackground,
+        )
+        val eligibleProfiles = profiles.map { stored ->
+            stored.filter { entry ->
+                val profile = entry.definition
+                profile.preset.probes.any { it.id !in profile.disabledProbeIds && isBackgroundApproved(it) }
+            }.mapTo(mutableSetOf()) { it.definition.id }
+        }.distinctUntilChanged()
+        MonitoringController(this, scheduler, network, selectedProfile, eligibleProfiles)
     }
 
     internal val updater by lazy {

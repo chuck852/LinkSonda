@@ -38,6 +38,7 @@ class AdmissionController(
     private val policy: AdmissionPolicy = AdmissionPolicy(),
     private val clock: Clock = Clock.systemUTC(),
     private val random: Random = Random.Default,
+    private val effectiveLimits: (ProbeEndpointIdentity) -> EffectiveAdmissionLimits = policy::limitsFor,
 ) : ProbeAdmissionGate {
     private val inMemoryCooldowns = ConcurrentHashMap<String, Instant>()
     private val logger = Logger.getLogger(AdmissionController::class.java.name)
@@ -54,7 +55,7 @@ class AdmissionController(
                 AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
             } else {
                 cooldownDenial(target.identity, snapshot, now)
-                    ?: globalDenial(snapshot, policy.limitsFor(target.identity), now)
+                    ?: globalDenial(snapshot, effectiveLimits(target.identity), now)
                     ?: AdmissionDecision.Allowed
             }
         } catch (e: CancellationException) {
@@ -234,7 +235,7 @@ class AdmissionController(
         now: Instant,
         checkGroupInterval: Boolean,
     ): AdmissionDecision.Denied? {
-        val limits = policy.limitsFor(identity)
+        val limits = effectiveLimits(identity)
         val group = groupAdmissionScope(identity.admissionGroup)
         val endpoint = endpointAdmissionScope(identity.endpointKey)
         val windowStart = now - policy.window

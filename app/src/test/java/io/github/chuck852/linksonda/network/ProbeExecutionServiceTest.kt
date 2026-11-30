@@ -135,6 +135,27 @@ class ProbeExecutionServiceTest {
     }
 
     @Test
+    fun scheduledSlotRequiresItsExpectedSessionBeforeAdmissionAndKeepsItsStartOnHandoff() = runBlocking {
+        val snapshots = FakeSnapshots(network, statusId = "actual")
+        val gate = FakeGate()
+        val runner = FakeRunner { request, _ ->
+            snapshots.isCurrent = false
+            completedResult(request)
+        }
+        val gateway = service(runner, snapshots = snapshots, gate = gate)
+
+        assertNull(gateway.executeInSession(unknownHttp, expectedSessionId = "old"))
+        assertTrue(gate.authorizeCalls.isEmpty())
+        assertEquals(0, runner.calls)
+
+        val outcome = requireNotNull(gateway.executeInSession(unknownHttp, expectedSessionId = "actual"))
+        assertEquals(ProbeMode.BACKGROUND, gate.authorizeCalls.single().second)
+        assertEquals(InconclusiveReason.NETWORK_CHANGED, (assertCompleted(outcome).outcome as ProbeOutcome.Inconclusive).reason)
+        assertEquals("actual", outcome.networkSessionId)
+        assertSame(network, outcome.network)
+    }
+
+    @Test
     fun localPermissionDenialSkipsBeforeAdmissionAndRunner() = runBlocking {
         val config = dnsConfig("lan-dns", "192.168.1.53", 53)
         val gate = FakeGate()
@@ -517,13 +538,13 @@ class ProbeExecutionServiceTest {
         outcome.result as? ProbeResult.Completed
             ?: error("Expected a completed result, got ${outcome.result}")
 
-    private class FakeSnapshots(private val snapshot: NetworkSnapshot?) {
+    private class FakeSnapshots(private val snapshot: NetworkSnapshot?, private val statusId: String? = null) {
         var captures = 0
         var isCurrent = true
 
         fun capture(): ProbeNetworkSession? {
             captures++
-            return snapshot?.let { ProbeNetworkSession(it) { isCurrent } }
+            return snapshot?.let { ProbeNetworkSession(it, statusId) { isCurrent } }
         }
     }
 

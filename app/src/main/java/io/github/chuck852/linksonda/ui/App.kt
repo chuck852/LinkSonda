@@ -92,6 +92,11 @@ import io.github.chuck852.linksonda.ui.navigation.CheckGroupFilter
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewScreen
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
+import io.github.chuck852.linksonda.ui.overview.BackgroundMonitoringCard
+import io.github.chuck852.linksonda.ui.overview.MonitoringActions
+import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
+import io.github.chuck852.linksonda.monitoring.MonitoringPhase
+import io.github.chuck852.linksonda.monitoring.MonitoringState
 import io.github.chuck852.linksonda.ui.overview.networkUiSummary
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.storage.ProfileStatusHistory
@@ -121,7 +126,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun LinkSondaApp(
+internal fun LinkSondaApp(
     overviewState: OverviewUiState = OverviewUiState.Empty,
     profiles: List<MonitoringProfile> = emptyList(),
     onSaveProfile: (suspend (MonitoringProfile) -> Boolean)? = null,
@@ -144,6 +149,9 @@ fun LinkSondaApp(
     profileStatus: ProfileStatusHistory? = null,
     currentNetwork: NetworkSnapshot? = executionState?.currentNetwork,
     networkKnownOffline: Boolean = false,
+    monitoringState: MonitoringState? = null,
+    monitoringEligible: Boolean = false,
+    monitoringActions: MonitoringActions? = null,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
@@ -159,8 +167,10 @@ fun LinkSondaApp(
         ungroupedGroupName,
         executionHistory,
         executionState?.running,
+        executionState?.manualRunning,
         currentNetwork,
         networkKnownOffline,
+        monitoringState?.phase,
         profileStatus,
         now,
     ) {
@@ -175,7 +185,12 @@ fun LinkSondaApp(
                 currentNetwork,
                 profileStatus,
                 networkKnownOffline,
-            ) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
+                executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
+            )?.copy(monitoring = when (monitoringState?.phase) {
+                MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
+                MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
+                else -> OverviewMonitoring.NOT_CONFIGURED
+            }) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
         }
     }
     val executionRunning = executionState?.running?.isNotEmpty() == true
@@ -323,15 +338,11 @@ fun LinkSondaApp(
         }
         val onCancelManualCheck: (() -> Unit)? =
             if (!currentOverview.isDemo &&
+                activeStoredProfile != null &&
                 currentOverview.manualCheck == ManualCheckState.RUNNING &&
-                executionActions.cancel != null
+                executionActions.cancelManual != null
             ) {
-                {
-                    currentOverview.probes
-                        .map { it.key }
-                        .filter { it in runningKeys }
-                        .forEach { key -> executionActions.cancel(key) }
-                }
+                { executionActions.cancelManual(activeStoredProfile.id) }
             } else {
                 null
             }
@@ -635,6 +646,13 @@ fun LinkSondaApp(
                             onRunManualCheck = onRunManualCheck,
                             onCancelManualCheck = onCancelManualCheck,
                             onOpenProfiles = openProfiles,
+                            monitoringContent = if (monitoringState != null && monitoringActions != null) {
+                                {
+                                    BackgroundMonitoringCard(
+                                        monitoringState, activeStoredProfile != null, monitoringEligible, monitoringActions,
+                                    )
+                                }
+                            } else null,
                         )
 
                         AppTab.CHECKS -> ChecksScreen(
@@ -832,7 +850,6 @@ fun LinkSondaApp(
 
                     AppRoute.Settings -> SettingsScreen(
                         settings = settings,
-                        monitoringAvailable = false,
                         onSettingsChange = onSettingsChange,
                         updaterState = updaterState,
                         updaterActions = updaterActions,

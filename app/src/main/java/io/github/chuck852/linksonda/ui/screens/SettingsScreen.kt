@@ -70,7 +70,6 @@ import io.github.chuck852.linksonda.updater.UpdaterUiState
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    monitoringAvailable: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     modifier: Modifier = Modifier,
     updaterState: UpdaterUiState = UpdaterUiState(),
@@ -88,11 +87,7 @@ fun SettingsScreen(
             )
         }
         item {
-            MonitoringSection(
-                settings = settings,
-                monitoringAvailable = monitoringAvailable,
-                onSettingsChange = onSettingsChange,
-            )
+            MonitoringSection()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             item { LocalNetworkPermissionSection() }
@@ -250,24 +245,10 @@ private fun AppearanceSection(
 }
 
 @Composable
-private fun MonitoringSection(
-    settings: AppSettings,
-    monitoringAvailable: Boolean,
-    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
-) {
+private fun MonitoringSection() {
     SettingsCard {
         SectionHeader(stringResource(R.string.settings_monitoring_title))
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_monitoring_switch),
-            checked = settings.monitoringEnabled,
-            enabled = monitoringAvailable,
-            onCheckedChange = { enabled ->
-                onSettingsChange { it.copy(monitoringEnabled = enabled) }
-            },
-        )
-        if (!monitoringAvailable) {
-            SettingsNote(stringResource(R.string.settings_monitoring_unavailable))
-        }
+        SettingsNote(stringResource(R.string.monitoring_overview_settings))
     }
 }
 

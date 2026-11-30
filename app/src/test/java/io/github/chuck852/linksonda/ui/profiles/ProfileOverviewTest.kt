@@ -118,6 +118,7 @@ class ProfileOverviewTest {
             now = now,
             network = testNetwork(now),
             statusHistory = checkpointOf(listOf(completed)),
+            manualRunning = setOf(tcp.key),
         )
 
         val item = requireNotNull(state.probe(tcp.id))
@@ -129,6 +130,38 @@ class ProfileOverviewTest {
         assertEquals(OverviewMonitoring.NOT_CONFIGURED, state.monitoring)
         assertEquals(AggregateStatus.PARTIAL, state.aggregateStatus)
         assertEquals(OverviewFreshness.MISSING, state.freshness)
+    }
+
+    @Test
+    fun backgroundProbeKeepsManualCardIdleWithSeparateRunningLifecycle() {
+        val state = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            running = setOf(tcp.key),
+        )
+
+        assertEquals(ManualCheckState.IDLE, state.manualCheck)
+        assertEquals(ProbeLifecycle.RUNNING, state.probe(tcp.id)?.state?.lifecycle)
+        assertEquals(ProbeLifecycle.IDLE, state.probe(dns.id)?.state?.lifecycle)
+    }
+
+    @Test
+    fun mixedProbeRunsKeepManualActivityScopedToItsOwningProfile() {
+        val running = setOf(tcp.key, dns.key)
+        val otherProfile = profile.copy(id = ProfileId("work"), name = "Work")
+        val owner = profile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            running = running,
+            manualRunning = setOf(dns.key),
+        )
+        val observer = otherProfile.toOverviewUiState(
+            ungroupedGroupName = "Other checks",
+            running = running,
+        )
+
+        assertEquals(ManualCheckState.RUNNING, owner.manualCheck)
+        assertEquals(ManualCheckState.IDLE, observer.manualCheck)
+        assertEquals(ProbeLifecycle.RUNNING, owner.probe(tcp.id)?.state?.lifecycle)
+        assertEquals(ProbeLifecycle.RUNNING, owner.probe(dns.id)?.state?.lifecycle)
     }
 
     @Test
@@ -483,6 +516,7 @@ class ProfileOverviewTest {
         val idle = disabled.toOverviewUiState("Other checks", history, now = now, network = testNetwork(now))
         val inFlight = disabled.toOverviewUiState(
             "Other checks", history, running = setOf(tcp.key), now = now, network = testNetwork(now),
+            manualRunning = setOf(tcp.key),
         )
 
         assertEquals(AggregateStatus.UNKNOWN, idle.aggregateStatus)

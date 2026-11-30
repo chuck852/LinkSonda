@@ -30,6 +30,7 @@ import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
@@ -374,6 +375,10 @@ private fun ResultCard(item: ProbeListItem) {
 
 @Composable
 private fun RecordedNetworkContext(result: ProbeResult) {
+    result.executionMode?.let { mode ->
+        val label = if (mode == ProbeMode.BACKGROUND) R.string.monitoring_scheduled_run else R.string.monitoring_manual_run
+        DetailValue(R.string.monitoring_mode_label, stringResource(label))
+    }
     val snapshot = result.networkAtRun
     Text(
         text = stringResource(R.string.network_context_at_run),

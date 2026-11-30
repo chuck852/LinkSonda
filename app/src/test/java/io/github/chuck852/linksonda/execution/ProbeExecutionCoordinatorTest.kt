@@ -32,14 +32,24 @@ import io.github.chuck852.linksonda.domain.SocketEndpoint
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ThreadContextElement
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -91,6 +101,119 @@ class ProbeExecutionCoordinatorTest {
         assertEquals(setOf<NetworkSnapshot?>(networkA), results.saved.map { it.second }.toSet())
         assertEquals(emptyMap<ProbeKey, String>(), coordinator.state.value.errors)
         assertEquals(0, provider.captures)
+    }
+
+    @Test
+    fun stoppingOwnedBackgroundWorkDoesNotCancelAnIndependentManualRun() = runBlocking {
+        val probe = config("scheduled")
+        val manual = config("manual")
+        val backgroundEntered = CompletableDeferred<Unit>()
+        val manualEntered = CompletableDeferred<Unit>()
+        val releaseManual = CompletableDeferred<Unit>()
+        val backgroundClosed = CompletableDeferred<Unit>()
+        val published = CopyOnWriteArrayList<ProbeKey>()
+        val calls = CopyOnWriteArrayList<Pair<ProbeKey, ProbeMode>>()
+        val coordinator = ProbeExecutionCoordinator(
+            gateway = FakeGateway { _, _ -> error("Stored executions must use the shared production hook") },
+            results = results,
+            history = history,
+            network = provider,
+            scope = scope,
+            probeEnabled = { _, _ -> true },
+            executeStored = { _, config, mode, expectedSession ->
+                calls += config.key to mode
+                if (mode == ProbeMode.BACKGROUND) {
+                    assertEquals("session", expectedSession)
+                    backgroundEntered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        backgroundClosed.complete(Unit)
+                    }
+                }
+                assertNull(expectedSession)
+                manualEntered.complete(Unit)
+                releaseManual.await()
+                completed(config, networkA).result.also { published += config.key }
+            },
+        )
+
+        withTimeout(5_000) {
+            val session = async { coordinator.runBackground(defaultProfileId, probe, "session") }
+            backgroundEntered.await()
+            coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
+            coordinator.retry(defaultProfileId, manual, ProbeMode.MANUAL)
+            manualEntered.await()
+            session.cancelAndJoin()
+            backgroundClosed.await()
+            coordinator.state.first { it.running == setOf(manual.key) }
+            assertTrue(published.isEmpty())
+            releaseManual.complete(Unit)
+            awaitIdle(coordinator)
+        }
+
+        assertEquals(listOf(probe.key to ProbeMode.BACKGROUND, manual.key to ProbeMode.MANUAL), calls)
+        assertEquals(listOf(manual.key), published)
+    }
+
+    @Test
+    fun profileManualCancellationOnlyStopsItsOwnManualWork() = runBlocking {
+        val background = config("background-owner")
+        val manual = config("manual-owner")
+        val queuedManual = config("manual-queued")
+        val otherManual = config("another-profile")
+        val selected = profile(listOf(background, manual, queuedManual, otherManual), maxConcurrentProbes = 1)
+        val otherProfile = ProfileId("other")
+        val started = Channel<Pair<ProbeKey, ProbeMode>>(Channel.UNLIMITED)
+        val closed = Channel<ProbeKey>(Channel.UNLIMITED)
+        val published = CopyOnWriteArrayList<ProbeKey>()
+        val finish = CompletableDeferred<Unit>()
+        val coordinator = ProbeExecutionCoordinator(
+            gateway = FakeGateway { _, _ -> error("Stored executions must use the shared production hook") },
+            results = results,
+            history = history,
+            network = provider,
+            scope = scope,
+            probeEnabled = { _, _ -> true },
+            executeStored = { _, probe, mode, _ ->
+                started.send(probe.key to mode)
+                try {
+                    finish.await()
+                    currentCoroutineContext().ensureActive()
+                    completed(probe, networkA).result.also { published += probe.key }
+                } finally {
+                    closed.trySend(probe.key)
+                }
+            },
+        )
+        val scheduled = async { coordinator.runBackground(selected.id, background, "session") }
+        try {
+            withTimeout(5_000) {
+                assertEquals(background.key to ProbeMode.BACKGROUND, started.receive())
+                coordinator.retry(otherProfile, otherManual, ProbeMode.MANUAL)
+                assertEquals(otherManual.key to ProbeMode.MANUAL, started.receive())
+                coordinator.run(selected, ProbeMode.MANUAL)
+                assertEquals(manual.key to ProbeMode.MANUAL, started.receive())
+                val active = coordinator.state.first { it.running.size == 4 }
+                assertEquals(setOf(manual.key, queuedManual.key), active.manualRunningFor(selected.id))
+                assertEquals(setOf(otherManual.key), active.manualRunningFor(otherProfile))
+                assertTrue(started.tryReceive().isFailure)
+
+                coordinator.cancelManual(selected.id)
+                assertEquals(manual.key, closed.receive())
+                val after = coordinator.state.first { it.running == setOf(background.key, otherManual.key) }
+                assertTrue(after.manualRunningFor(selected.id).isEmpty())
+                assertTrue(started.tryReceive().isFailure)
+                assertTrue(published.isEmpty())
+
+                finish.complete(Unit)
+                scheduled.await()
+                awaitIdle(coordinator)
+                assertEquals(setOf(background.key, otherManual.key), published.toSet())
+            }
+        } finally {
+            finish.complete(Unit)
+        }
     }
 
     @Test
@@ -253,6 +376,55 @@ class ProbeExecutionCoordinatorTest {
         assertEquals(completed(draft, networkA), coordinator.test(null, draft))
         assertEquals(listOf(draft to ProbeMode.MANUAL), gateway.calls)
         assertTrue(results.saved.isEmpty())
+    }
+
+    @Test
+    fun editorTestRechecksSavedEnablementAfterWaitingForAllFourSlots() = runBlocking {
+        val saved = config("queued-editor")
+        val occupied = List(4) { config("occupied-$it") }
+        val releases = occupied.associate { it.key to CompletableDeferred<Unit>() }
+        val entered = Channel<ProbeKey>(Channel.UNLIMITED)
+        val waitingForSlot = CompletableDeferred<Unit>()
+        val enabled = MutableStateFlow(true)
+        val gateway = FakeGateway { config, _ ->
+            releases[config.key]?.let { release ->
+                entered.send(config.key)
+                release.await()
+            }
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway) { _, id -> id != saved.id || enabled.value }
+
+        try {
+            withTimeout(5_000) {
+                occupied.forEach { coordinator.retry(defaultProfileId, it, ProbeMode.MANUAL) }
+                repeat(4) { entered.receive() }
+                val editor = async(EditorSuspension(waitingForSlot)) {
+                    coordinator.test(defaultProfileId, saved)
+                }
+                waitingForSlot.await()
+                enabled.value = false
+                releases.getValue(occupied.first().key).complete(Unit)
+                assertNull("A disabled saved check must not reach the editor gateway", editor.await())
+                assertTrue(gateway.calls.none { it.first.key == saved.key })
+            }
+        } finally {
+            releases.values.forEach { it.complete(Unit) }
+            awaitIdle(coordinator)
+        }
+    }
+
+    /** The IO segment returns to its dispatcher on suspension. All four permits are still held. */
+    private class EditorSuspension(private val entered: CompletableDeferred<Unit>) :
+        ThreadContextElement<Boolean>, AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<EditorSuspension>
+
+        override fun updateThreadContext(context: CoroutineContext): Boolean =
+            context[ContinuationInterceptor] === Dispatchers.IO
+
+        override fun restoreThreadContext(context: CoroutineContext, oldState: Boolean) {
+            if (oldState) entered.complete(Unit)
+        }
     }
 
     @Test

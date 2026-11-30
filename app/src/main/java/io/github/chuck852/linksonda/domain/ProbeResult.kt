@@ -86,6 +86,7 @@ sealed interface ProbeResult {
     val context: ProbeContext
     @Contextual val recordedAt: Instant
     val networkAtRun: NetworkSnapshot?
+    val executionMode: ProbeMode?
 
     @Serializable
     @SerialName("completed")
@@ -96,6 +97,7 @@ sealed interface ProbeResult {
         val outcome: ProbeOutcome,
         val observations: ProbeObservations = ProbeObservations(),
         override val networkAtRun: NetworkSnapshot? = null,
+        override val executionMode: ProbeMode? = null,
     ) : ProbeResult {
         init {
             require(context.networkId != null)
@@ -111,6 +113,7 @@ sealed interface ProbeResult {
         val reason: SkipReason,
         @Contextual val nextAllowedAt: Instant? = null,
         override val networkAtRun: NetworkSnapshot? = null,
+        override val executionMode: ProbeMode? = null,
     ) : ProbeResult {
         init { require(networkAtRun == null || networkAtRun.id == context.networkId) }
     }

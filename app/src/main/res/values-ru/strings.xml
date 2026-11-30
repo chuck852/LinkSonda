@@ -105,7 +105,7 @@
     <string name="diagnostics_service_basis">Устройство получило ответ HTTP 5xx. Код ответа не соответствует условию проверки.</string>
     <string name="diagnostics_service_limit">Ответ мог вернуть сервер или посредник. Наблюдение относится к этому запросу. Доступность сервиса в целом остаётся неизвестной.</string>
     <string name="diagnostics_service_insufficient">Недостаточно данных. Основанием может быть свежий ответ HTTP 5xx, не соответствующий ожидаемому коду.</string>
-    <string name="execution_busy">Уже выполняется другой ручной запуск</string>
+    <string name="execution_busy">Проверка уже выполняется</string>
 
     <string name="checks_empty_title">Проверок пока нет</string>
     <string name="checks_empty_body">Проверки появятся после настройки профиля.</string>
@@ -390,8 +390,6 @@
     <string name="settings_state_selected">Выбрано</string>
 
     <string name="settings_monitoring_title">Мониторинг</string>
-    <string name="settings_monitoring_switch">Фоновый мониторинг</string>
-    <string name="settings_monitoring_unavailable">Движок мониторинга не подключён в этой сборке. Фоновые проверки пока не выполняются.</string>
     <string name="settings_notifications_title">Уведомления</string>
     <string name="settings_notifications_switch">Уведомления об инцидентах</string>
     <string name="settings_notifications_body">Разрешение Android запрашивается только при включении. Остальные функции приложения от него не зависят.</string>
@@ -551,7 +549,7 @@
     <string name="profile_saving">Сохранение…</string>
     <string name="profile_interval_label">Настроенный интервал мониторинга</string>
     <string name="profile_interval_option">%1$d с</string>
-    <string name="profile_interval_10_note">10 с зарезервированы для собственных или явно разрешённых endpoints. Интервал недоступен, пока каталог не проверен.</string>
+    <string name="profile_interval_10_note">На частоту запросов к цели также действуют её паузы и бюджет попыток.</string>
     <string name="profile_concurrency_label">Одновременных проверок (1–4)</string>
     <string name="profile_failures_label">Отказов до DOWN (1–10)</string>
     <string name="profile_successes_label">Успехов до восстановления (1–10)</string>
@@ -581,7 +579,7 @@
     <string name="profile_check_update_failed">Не удалось изменить состояние проверки.</string>
     <string name="profile_check_enabled_switch">Включить проверку «%1$s» в запуски профиля</string>
     <string name="profile_error_required">Обязательное поле.</string>
-    <string name="profile_error_interval">Используйте 60 или 300 секунд. Интервал 10 секунд пока недоступен.</string>
+    <string name="profile_error_interval">Введите интервал от 10 до 86400 секунд.</string>
     <string name="profile_error_concurrency">Введите число от 1 до 4.</string>
     <string name="profile_error_threshold">Введите число от 1 до 10.</string>
     <string name="profile_error_repeat">Введите от 1 до 1440 минут.</string>
