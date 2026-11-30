@@ -19,7 +19,12 @@
     <string name="observed_failure_reason">%1$s · %2$s</string>
     <string name="probe_details_measurements">Измерения</string>
     <string name="profile_advanced_settings">Расширенные настройки</string>
-    <string name="profile_advanced_summary">Цикл %1$d с · до %2$d проверок одновременно</string>
+    <plurals name="profile_advanced_summary">
+        <item quantity="one">Цикл %1$d с · до %2$d проверки одновременно</item>
+        <item quantity="few">Цикл %1$d с · до %2$d проверок одновременно</item>
+        <item quantity="many">Цикл %1$d с · до %2$d проверок одновременно</item>
+        <item quantity="other">Цикл %1$d с · до %2$d проверок одновременно</item>
+    </plurals>
     <string name="profile_advanced_has_errors">Проверьте выделенные поля</string>
     <string name="profile_check_options">Действия для проверки «%1$s»</string>
     <string name="settings_about_title">О LinkSonda</string>

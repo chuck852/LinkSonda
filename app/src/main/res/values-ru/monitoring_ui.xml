@@ -19,12 +19,9 @@
     <string name="monitoring_action_dismiss">Скрыть</string>
     <string name="monitoring_phase_idle">Остановлен</string>
     <string name="monitoring_phase_starting">Запуск</string>
-    <string name="monitoring_phase_running">Работает</string>
-    <string name="monitoring_phase_paused">На паузе</string>
     <string name="monitoring_phase_stopping">Остановка</string>
     <string name="monitoring_phase_interrupted">Предыдущая сессия прервана</string>
     <string name="monitoring_custom_interval">Свой интервал цикла (секунды)</string>
-    <string name="monitoring_overview_settings">Запуск, пауза и остановка сессии доступны в разделе «Обзор».</string>
     <string name="monitoring_mode_label">Режим запуска</string>
     <string name="monitoring_scheduled_run">Фоновый</string>
     <string name="monitoring_manual_run">Ручной</string>

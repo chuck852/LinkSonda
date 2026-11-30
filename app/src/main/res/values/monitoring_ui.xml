@@ -19,12 +19,9 @@
     <string name="monitoring_action_dismiss">Dismiss</string>
     <string name="monitoring_phase_idle">Stopped</string>
     <string name="monitoring_phase_starting">Starting</string>
-    <string name="monitoring_phase_running">Running</string>
-    <string name="monitoring_phase_paused">Paused</string>
     <string name="monitoring_phase_stopping">Stopping</string>
     <string name="monitoring_phase_interrupted">Previous session interrupted</string>
     <string name="monitoring_custom_interval">Custom cycle interval (seconds)</string>
-    <string name="monitoring_overview_settings">Start, pause or stop a monitoring session from Overview.</string>
     <string name="monitoring_mode_label">Run mode</string>
     <string name="monitoring_scheduled_run">Background</string>
     <string name="monitoring_manual_run">Manual</string>

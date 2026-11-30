@@ -18,10 +18,7 @@
     <string name="nav_history">History</string>
     <string name="top_bar_settings">Settings</string>
     <string name="action_back">Back</string>
-    <string name="action_run_check">Run manual check</string>
 
-    <string name="overview_availability_title">Internet availability</string>
-    <string name="overview_profile_results">Profile check results</string>
     <string name="overview_results_matched">All checks confirmed up</string>
     <string name="overview_results_failed">All checks confirmed down</string>
     <string name="overview_results_mixed_or_incomplete">Mixed or incomplete results</string>
@@ -32,11 +29,9 @@
     <string name="overview_freshness_updated">Updated %1$d s ago</string>
     <string name="overview_freshness_stale_updated">Stale · updated %1$d s ago</string>
     <string name="overview_freshness_incomplete">Incomplete or stale · latest result %1$d s ago</string>
-    <string name="overview_monitoring_label">Monitoring</string>
     <string name="overview_monitoring_not_configured">Not configured</string>
     <string name="overview_monitoring_running">Running</string>
     <string name="overview_monitoring_paused">Paused</string>
-    <string name="overview_network_label">Network</string>
     <string name="overview_network_none">No active network</string>
     <string name="overview_network_unknown">Network context unknown</string>
     <string name="network_validation_validated">Validated</string>
@@ -48,12 +43,7 @@
     <string name="transport_ethernet">Ethernet</string>
     <string name="transport_vpn">VPN</string>
     <string name="transport_other">Other</string>
-    <string name="overview_profile_title">Active profile</string>
     <string name="overview_profile_none">No active profile</string>
-    <string name="overview_profile_schedule">Configured every %1$d s</string>
-    <string name="overview_groups_title">Groups</string>
-    <string name="overview_groups_empty_title">No groups yet</string>
-    <string name="overview_groups_empty_body">Groups from the active profile will appear here.</string>
     <plurals name="overview_group_matched">
         <item quantity="one">Confirmed up for %1$d of %2$d check</item>
         <item quantity="other">Confirmed up for %1$d of %2$d checks</item>
@@ -62,16 +52,12 @@
         <item quantity="one">%1$d of %2$d probe available</item>
         <item quantity="other">%1$d of %2$d probes available</item>
     </plurals>
-    <string name="overview_manual_title">Manual check</string>
-    <string name="overview_manual_body">Run the checks in the active profile now.</string>
-    <string name="overview_manual_unavailable">Create or select a profile to run its checks.</string>
     <string name="overview_manual_no_enabled_checks">Add or enable a check in the active profile to run it.</string>
     <string name="overview_group_no_enabled_checks">No enabled checks</string>
     <plurals name="overview_group_enabled_probes">
         <item quantity="one">%1$d enabled check</item>
         <item quantity="other">%1$d enabled checks</item>
     </plurals>
-    <string name="overview_manual_running">A manual check is already running.</string>
     <string name="overview_manual_demo">Demo only: no network request will be sent.</string>
     <string name="diagnostics_title">Diagnostic evidence</string>
     <string name="diagnostics_show">Show evidence</string>
@@ -127,8 +113,6 @@
     <string name="checks_filter_group">Group: %1$s</string>
     <string name="checks_filter_status">Status: %1$s</string>
     <string name="checks_filter_outcome">Result: %1$s</string>
-    <string name="checks_filter_no_completed_result">No completed result</string>
-    <string name="outcomes_non_conclusive">Restricted or inconclusive</string>
     <string name="checks_filter_protocol">Protocol: %1$s</string>
     <string name="checks_filter_all">All</string>
     <string name="checks_filters_reset">Reset filters</string>
@@ -157,7 +141,6 @@
     <string name="probe_details_result">Latest result</string>
     <string name="probe_details_phases">Measured phases</string>
     <string name="probe_details_observations">Observations</string>
-    <string name="probe_details_actions">Actions</string>
     <string name="probe_disabled">Disabled</string>
     <string name="probe_enable_to_run">Enable this check in its profile to run it.</string>
     <string name="probe_details_history_title">History</string>
@@ -358,7 +341,6 @@
     <string name="editor_error_invalid_packet_count">Enter 1 to 10 packets.</string>
     <string name="editor_error_invalid_min_replies">Replies must be between 1 and the packet count.</string>
 
-    <string name="settings_appearance_title">Appearance</string>
     <string name="settings_theme_mode_title">Color mode</string>
     <string name="settings_theme_mode_adaptive">Adaptive</string>
     <string name="settings_theme_mode_adaptive_body">Background and accents follow the confirmed connection status.</string>
@@ -374,12 +356,10 @@
     <string name="settings_language_system">System language</string>
     <string name="settings_language_english">English</string>
     <string name="settings_language_russian">Русский</string>
-    <string name="settings_language_restart">The app restarts when the language changes.</string>
     <string name="settings_state_on">On</string>
     <string name="settings_state_off">Off</string>
     <string name="settings_state_selected">Selected</string>
 
-    <string name="settings_monitoring_title">Monitoring</string>
     <string name="settings_notifications_title">Notifications</string>
     <string name="settings_notifications_switch">Incident notifications</string>
     <string name="settings_notifications_body">Android permission is requested only when you turn this on. Other app features do not depend on it.</string>
@@ -392,7 +372,6 @@
     <string name="settings_local_network_open_settings">Open app settings</string>
     <string name="settings_local_network_request">Request access</string>
 
-    <string name="settings_history_title">History</string>
     <string name="settings_history_retention">Keep history for</string>
     <plurals name="settings_history_days">
         <item quantity="one">%1$d day</item>
@@ -400,22 +379,16 @@
     </plurals>
     <string name="settings_history_retention_on_start">The retention period is applied when you start the app.</string>
 
-    <string name="settings_local_data_title">Local data</string>
     <string name="settings_local_data_body">Settings and history are designed to stay on this device. LinkSonda has no account, no cloud backend and does not request location access.</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_save_failed">Settings could not be saved.</string>
 
     <string name="first_run_title">Welcome to LinkSonda</string>
-    <string name="first_run_local_title">Monitoring stays on this device</string>
-    <string name="first_run_local_body">Checks run from this device. LinkSonda is designed for local monitoring: no account, no cloud backend and no location access.</string>
     <string name="first_run_profile_title">Monitoring profile</string>
     <string name="first_run_profile_manual">Manual checks</string>
     <string name="first_run_profile_manual_body">Start without background monitoring. You can create or choose a profile later in Presets.</string>
     <string name="first_run_profile_available_body">Select this profile. Monitoring does not start automatically.</string>
     <string name="first_run_profile_details">%1$d checks · every %2$d s</string>
-    <string name="first_run_profiles_empty">No profiles yet. Continue manually and create one in Presets.</string>
-    <string name="first_run_notifications_note">Android notification permission is requested only when you enable notifications in Settings.</string>
-    <string name="first_run_privacy_note">No account. No location access.</string>
     <string name="first_run_continue">Continue</string>
 
     <string name="settings_updates_title">Updates</string>
@@ -426,7 +399,6 @@
     <string name="settings_updates_channel_stable_body">Stable releases only.</string>
     <string name="settings_updates_channel_preview">Preview</string>
     <string name="settings_updates_channel_preview_body">Pre-releases and stable releases.</string>
-    <string name="settings_updates_current">Current version: %1$s (%2$d)</string>
     <string name="settings_updates_check">Check now</string>
     <string name="settings_updates_checking">Checking…</string>
     <string name="settings_updates_last_check">Last check: %1$s</string>
@@ -456,8 +428,6 @@
     <string name="settings_updates_disabled_debug">Updates are unavailable in debug builds.</string>
     <string name="settings_updates_source">Source: GitHub Releases. No account or token is used.</string>
 
-    <string name="first_run_updates_title">Update checks</string>
-    <string name="first_run_updates_body">LinkSonda can check GitHub Releases about once a day for a newer signed version. You can change this later in Settings.</string>
     <string name="first_run_updates_switch">Check for updates automatically</string>
 
     <string name="update_notification_title">LinkSonda %1$s is available</string>
@@ -537,14 +507,7 @@
     <string name="profile_successes_label">Successes to recover (1–10)</string>
     <string name="profile_notifications_label">Incident notifications</string>
     <string name="profile_repeat_label">Repeat after (minutes)</string>
-    <string name="profile_effective_title">Effective settings</string>
-    <string name="profile_configured_interval">Configured interval</string>
-    <string name="profile_concurrency_value">Concurrency limit</string>
-    <string name="profile_concurrency_configured">Up to %1$d checks at once</string>
-    <string name="profile_effective_note">The interval applies to scheduled monitoring. Checks in this build run on demand and are subject to request limits.</string>
-    <string name="profile_no_groups_note">Add a check to create the first group.</string>
     <string name="profile_groups_title">Groups</string>
-    <string name="profile_groups_empty">No groups yet. Groups are created with their first check and disappear when their last check is removed.</string>
     <string name="profile_group_ungrouped">Ungrouped</string>
     <string name="profile_rename_group">Rename group</string>
     <string name="profile_rename_group_title">Rename group</string>
@@ -566,8 +529,6 @@
     <string name="profile_error_threshold">Enter a number from 1 to 10.</string>
     <string name="profile_error_repeat">Enter 1 to 1440 minutes.</string>
     <string name="profile_manage">Open profiles</string>
-    <string name="overview_profile_none_body">Create or select a monitoring profile to see its groups and checks.</string>
-    <string name="overview_groups_no_profile_body">No active profile is selected. Open profiles to create or select one.</string>
     <string name="profile_default_group_name">Checks</string>
     <string name="profile_check_detail">%1$s · %2$s</string>
     <plurals name="overview_group_configured_probes">

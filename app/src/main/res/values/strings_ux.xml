@@ -19,7 +19,10 @@
     <string name="observed_failure_reason">%1$s · %2$s</string>
     <string name="probe_details_measurements">Measurements</string>
     <string name="profile_advanced_settings">Advanced settings</string>
-    <string name="profile_advanced_summary">%1$d s cycle · up to %2$d checks at once</string>
+    <plurals name="profile_advanced_summary">
+        <item quantity="one">%1$d s cycle · up to %2$d check at once</item>
+        <item quantity="other">%1$d s cycle · up to %2$d checks at once</item>
+    </plurals>
     <string name="profile_advanced_has_errors">Review the highlighted fields</string>
     <string name="profile_check_options">Options for %1$s</string>
     <string name="settings_about_title">About LinkSonda</string>

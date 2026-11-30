@@ -126,10 +126,12 @@ fun ProfileEditorScreen(
                     summary = if (invalid) {
                         stringResource(R.string.profile_advanced_has_errors)
                     } else {
-                        stringResource(
-                            R.string.profile_advanced_summary,
+                        val slots = state.maxConcurrentProbes.toIntOrNull() ?: profile.schedule.maxConcurrentProbes
+                        pluralStringResource(
+                            R.plurals.profile_advanced_summary,
+                            slots,
                             state.configuredInterval ?: state.intervalSeconds,
-                            state.maxConcurrentProbes.toIntOrNull() ?: profile.schedule.maxConcurrentProbes,
+                            slots,
                         )
                     },
                     showError = invalid,

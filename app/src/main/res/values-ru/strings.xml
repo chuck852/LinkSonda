@@ -16,10 +16,7 @@
     <string name="nav_history">История</string>
     <string name="top_bar_settings">Настройки</string>
     <string name="action_back">Назад</string>
-    <string name="action_run_check">Запустить проверку</string>
 
-    <string name="overview_availability_title">Доступность интернета</string>
-    <string name="overview_profile_results">Результаты проверок профиля</string>
     <string name="overview_results_matched">Для всех проверок подтверждена доступность</string>
     <string name="overview_results_failed">Для всех проверок подтверждён сбой</string>
     <string name="overview_results_mixed_or_incomplete">Смешанные или неполные результаты</string>
@@ -30,11 +27,9 @@
     <string name="overview_freshness_updated">Обновлено %1$d с назад</string>
     <string name="overview_freshness_stale_updated">Устарело · обновлено %1$d с назад</string>
     <string name="overview_freshness_incomplete">Данные неполные или устарели · последний результат %1$d с назад</string>
-    <string name="overview_monitoring_label">Мониторинг</string>
     <string name="overview_monitoring_not_configured">Не настроен</string>
     <string name="overview_monitoring_running">Выполняется</string>
     <string name="overview_monitoring_paused">Приостановлен</string>
-    <string name="overview_network_label">Сеть</string>
     <string name="overview_network_none">Нет активной сети</string>
     <string name="overview_network_unknown">Сетевой контекст неизвестен</string>
     <string name="network_validation_validated">Подтверждено</string>
@@ -46,12 +41,7 @@
     <string name="transport_ethernet">Ethernet</string>
     <string name="transport_vpn">VPN</string>
     <string name="transport_other">Другое</string>
-    <string name="overview_profile_title">Активный профиль</string>
     <string name="overview_profile_none">Нет активного профиля</string>
-    <string name="overview_profile_schedule">Настроено: каждые %1$d с</string>
-    <string name="overview_groups_title">Группы</string>
-    <string name="overview_groups_empty_title">Групп пока нет</string>
-    <string name="overview_groups_empty_body">Группы из активного профиля появятся здесь.</string>
     <plurals name="overview_group_matched">
         <item quantity="one">Доступность подтверждена: %1$d из %2$d</item>
         <item quantity="few">Доступность подтверждена: %1$d из %2$d</item>
@@ -64,9 +54,6 @@
         <item quantity="many">%1$d из %2$d проверок доступно</item>
         <item quantity="other">%1$d из %2$d проверок доступно</item>
     </plurals>
-    <string name="overview_manual_title">Ручная проверка</string>
-    <string name="overview_manual_body">Запустите проверки активного профиля.</string>
-    <string name="overview_manual_unavailable">Создайте или выберите профиль, чтобы запустить проверки.</string>
     <string name="overview_manual_no_enabled_checks">Добавьте или включите проверку в активном профиле, чтобы запустить её.</string>
     <string name="overview_group_no_enabled_checks">Нет включённых проверок</string>
     <plurals name="overview_group_enabled_probes">
@@ -75,7 +62,6 @@
         <item quantity="many">Включено %1$d проверок</item>
         <item quantity="other">Включено %1$d проверок</item>
     </plurals>
-    <string name="overview_manual_running">Ручная проверка уже выполняется.</string>
     <string name="overview_manual_demo">Только демо: сетевой запрос не будет отправлен.</string>
     <string name="diagnostics_title">Диагностические основания</string>
     <string name="diagnostics_show">Показать основания</string>
@@ -131,8 +117,6 @@
     <string name="checks_filter_group">Группа: %1$s</string>
     <string name="checks_filter_status">Статус: %1$s</string>
     <string name="checks_filter_outcome">Результат: %1$s</string>
-    <string name="checks_filter_no_completed_result">Нет результата</string>
-    <string name="outcomes_non_conclusive">Ограничено или неоднозначно</string>
     <string name="checks_filter_protocol">Протокол: %1$s</string>
     <string name="checks_filter_all">Все</string>
     <string name="checks_filters_reset">Сбросить фильтры</string>
@@ -161,7 +145,6 @@
     <string name="probe_details_result">Последний результат</string>
     <string name="probe_details_phases">Измеренные этапы</string>
     <string name="probe_details_observations">Наблюдения</string>
-    <string name="probe_details_actions">Действия</string>
     <string name="probe_disabled">Выключена</string>
     <string name="probe_enable_to_run">Включите эту проверку в профиле, чтобы запустить её.</string>
     <string name="probe_details_history_title">История</string>
@@ -368,7 +351,6 @@
     <string name="editor_error_invalid_packet_count">Введите от 1 до 10 пакетов.</string>
     <string name="editor_error_invalid_min_replies">Число ответов должно быть от 1 до количества пакетов.</string>
 
-    <string name="settings_appearance_title">Внешний вид</string>
     <string name="settings_theme_mode_title">Цветовой режим</string>
     <string name="settings_theme_mode_adaptive">Адаптивный</string>
     <string name="settings_theme_mode_adaptive_body">Фон и акценты следуют за подтверждённым статусом подключения.</string>
@@ -384,12 +366,10 @@
     <string name="settings_language_system">Язык системы</string>
     <string name="settings_language_english">English</string>
     <string name="settings_language_russian">Русский</string>
-    <string name="settings_language_restart">При смене языка приложение перезапускается.</string>
     <string name="settings_state_on">Вкл.</string>
     <string name="settings_state_off">Выкл.</string>
     <string name="settings_state_selected">Выбрано</string>
 
-    <string name="settings_monitoring_title">Мониторинг</string>
     <string name="settings_notifications_title">Уведомления</string>
     <string name="settings_notifications_switch">Уведомления об инцидентах</string>
     <string name="settings_notifications_body">Разрешение Android запрашивается только при включении. Остальные функции приложения от него не зависят.</string>
@@ -402,7 +382,6 @@
     <string name="settings_local_network_open_settings">Открыть настройки приложения</string>
     <string name="settings_local_network_request">Запросить доступ</string>
 
-    <string name="settings_history_title">История</string>
     <string name="settings_history_retention">Хранить историю</string>
     <plurals name="settings_history_days">
         <item quantity="one">%1$d день</item>
@@ -412,22 +391,16 @@
     </plurals>
     <string name="settings_history_retention_on_start">Срок хранения применяется при запуске приложения.</string>
 
-    <string name="settings_local_data_title">Локальные данные</string>
     <string name="settings_local_data_body">Настройки и история рассчитаны на локальное хранение. У LinkSonda нет аккаунта и облачного сервера, и приложение не запрашивает доступ к местоположению.</string>
     <string name="settings_version">Версия %1$s</string>
     <string name="settings_save_failed">Не удалось сохранить настройки.</string>
 
     <string name="first_run_title">Добро пожаловать в LinkSonda</string>
-    <string name="first_run_local_title">Мониторинг остаётся на этом устройстве</string>
-    <string name="first_run_local_body">Проверки выполняются с этого устройства. LinkSonda рассчитана на локальный мониторинг: без аккаунта, облачного сервера и доступа к местоположению.</string>
     <string name="first_run_profile_title">Профиль мониторинга</string>
     <string name="first_run_profile_manual">Ручные проверки</string>
     <string name="first_run_profile_manual_body">Начать без фонового мониторинга. Профиль можно создать или выбрать позже в разделе «Пресеты».</string>
     <string name="first_run_profile_available_body">Выбрать этот профиль. Мониторинг не запускается автоматически.</string>
     <string name="first_run_profile_details">Проверок: %1$d · каждые %2$d с</string>
-    <string name="first_run_profiles_empty">Профилей пока нет. Продолжите с ручными проверками и создайте профиль в разделе «Пресеты».</string>
-    <string name="first_run_notifications_note">Разрешение Android на уведомления запрашивается только при включении уведомлений в настройках.</string>
-    <string name="first_run_privacy_note">Без аккаунта. Без доступа к местоположению.</string>
     <string name="first_run_continue">Продолжить</string>
 
     <string name="settings_updates_title">Обновления</string>
@@ -438,7 +411,6 @@
     <string name="settings_updates_channel_stable_body">Только стабильные релизы.</string>
     <string name="settings_updates_channel_preview">Preview</string>
     <string name="settings_updates_channel_preview_body">Пре-релизы и стабильные релизы.</string>
-    <string name="settings_updates_current">Текущая версия: %1$s (%2$d)</string>
     <string name="settings_updates_check">Проверить сейчас</string>
     <string name="settings_updates_checking">Проверка…</string>
     <string name="settings_updates_last_check">Последняя проверка: %1$s</string>
@@ -468,8 +440,6 @@
     <string name="settings_updates_disabled_debug">В debug-сборках обновления недоступны.</string>
     <string name="settings_updates_source">Источник: GitHub Releases. Аккаунт и токен не используются.</string>
 
-    <string name="first_run_updates_title">Проверка обновлений</string>
-    <string name="first_run_updates_body">LinkSonda может примерно раз в сутки проверять GitHub Releases на новую подписанную версию. Это можно изменить в настройках.</string>
     <string name="first_run_updates_switch">Проверять обновления автоматически</string>
 
     <string name="update_notification_title">Доступна LinkSonda %1$s</string>
@@ -555,14 +525,7 @@
     <string name="profile_successes_label">Успехов до восстановления (1–10)</string>
     <string name="profile_notifications_label">Уведомления об инцидентах</string>
     <string name="profile_repeat_label">Повтор через (минуты)</string>
-    <string name="profile_effective_title">Эффективные настройки</string>
-    <string name="profile_configured_interval">Настроенный интервал</string>
-    <string name="profile_concurrency_value">Лимит одновременности</string>
-    <string name="profile_concurrency_configured">До %1$d проверок одновременно</string>
-    <string name="profile_effective_note">Интервал относится к мониторингу по расписанию. В этой версии проверки запускаются вручную с учётом лимитов запросов.</string>
-    <string name="profile_no_groups_note">Добавьте проверку, чтобы создать первую группу.</string>
     <string name="profile_groups_title">Группы</string>
-    <string name="profile_groups_empty">Групп пока нет. Группа создаётся вместе с первой проверкой и исчезает после удаления последней.</string>
     <string name="profile_group_ungrouped">Без группы</string>
     <string name="profile_rename_group">Переименовать группу</string>
     <string name="profile_rename_group_title">Переименовать группу</string>
@@ -584,8 +547,6 @@
     <string name="profile_error_threshold">Введите число от 1 до 10.</string>
     <string name="profile_error_repeat">Введите от 1 до 1440 минут.</string>
     <string name="profile_manage">Открыть профили</string>
-    <string name="overview_profile_none_body">Создайте или выберите профиль мониторинга, чтобы увидеть его группы и проверки.</string>
-    <string name="overview_groups_no_profile_body">Активный профиль не выбран. Откройте профили, чтобы создать или выбрать его.</string>
     <string name="profile_default_group_name">Проверки</string>
     <string name="profile_check_detail">%1$s · %2$s</string>
     <plurals name="overview_group_configured_probes">
