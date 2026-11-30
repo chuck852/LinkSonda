@@ -12,18 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -40,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.settings.FirstRunProfile
 import io.github.chuck852.linksonda.ui.components.SectionHeader
@@ -63,39 +58,40 @@ fun FirstRunScreen(
     val availableProfileIds = profiles.mapTo(HashSet()) { it.id }
     val selectedProfileId = savedProfileId?.takeIf { it in availableProfileIds }
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentPadding = PaddingValues(LinkSondaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
-        item { WelcomeCard() }
-        item { LocalDataCard() }
-        item {
-            ProfileChoiceCard(
-                profiles = profiles,
-                selectedProfileId = selectedProfileId,
-                onSelect = { savedProfileId = it },
-            )
-        }
-        item { NotificationNoteCard() }
-        item {
-            UpdateChecksCard(
-                checked = updateChecksEnabled,
-                onCheckedChange = { updateChecksEnabled = it },
-            )
-        }
-        item {
-            Button(
-                onClick = { onComplete(selectedProfileId, updateChecksEnabled) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = LinkSondaSpacing.minTouchTarget),
-            ) {
-                Text(stringResource(R.string.first_run_continue))
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(LinkSondaSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        ) {
+            item { WelcomeCard() }
+            item {
+                ProfileChoiceCard(
+                    profiles = profiles,
+                    selectedProfileId = selectedProfileId,
+                    onSelect = { savedProfileId = it },
+                )
             }
+            item {
+                UpdateChecksCard(
+                    checked = updateChecksEnabled,
+                    onCheckedChange = { updateChecksEnabled = it },
+                )
+            }
+        }
+        Button(
+            onClick = { onComplete(selectedProfileId, updateChecksEnabled) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(LinkSondaSpacing.screen)
+                .heightIn(min = LinkSondaSpacing.minTouchTarget),
+        ) {
+            Text(stringResource(R.string.first_run_continue))
         }
     }
 }
@@ -110,19 +106,7 @@ private fun WelcomeCard() {
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = stringResource(R.string.first_run_privacy_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun LocalDataCard() {
-    FirstRunCard {
-        SectionHeader(stringResource(R.string.first_run_local_title))
-        Text(
-            text = stringResource(R.string.first_run_local_body),
+            text = stringResource(R.string.first_run_measurement_intro),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -147,21 +131,13 @@ private fun ProfileChoiceCard(
                 selected = selectedProfileId == null,
                 onClick = { onSelect(null) },
             )
-            if (profiles.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.first_run_profiles_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            for (profile in profiles) {
+                RadioOptionRow(
+                    title = profile.name,
+                    body = profile.description,
+                    selected = selectedProfileId == profile.id,
+                    onClick = { onSelect(profile.id) },
                 )
-            } else {
-                for (profile in profiles) {
-                    RadioOptionRow(
-                        title = profile.name,
-                        body = profile.description,
-                        selected = selectedProfileId == profile.id,
-                        onClick = { onSelect(profile.id) },
-                    )
-                }
             }
         }
     }
@@ -173,9 +149,8 @@ private fun UpdateChecksCard(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     FirstRunCard {
-        SectionHeader(stringResource(R.string.first_run_updates_title))
         Text(
-            text = stringResource(R.string.first_run_updates_body),
+            text = stringResource(R.string.first_run_updates_short),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -198,28 +173,6 @@ private fun UpdateChecksCard(
                 style = MaterialTheme.typography.bodyLarge,
             )
             Switch(checked = checked, onCheckedChange = null)
-        }
-    }
-}
-
-@Composable
-private fun NotificationNoteCard() {
-    FirstRunCard {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.first_run_notifications_note),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

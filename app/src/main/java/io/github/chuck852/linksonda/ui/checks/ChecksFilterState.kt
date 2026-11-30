@@ -21,12 +21,15 @@ data class ChecksFilterState(
 fun initialChecksFilters(groupId: String?): ChecksFilterState =
     groupId?.let { ChecksFilterState(groupId = it) } ?: ChecksFilterState()
 
-fun List<ProbeListItem>.applyFilters(filters: ChecksFilterState): List<ProbeListItem> {
+fun List<ProbeListItem>.applyFilters(
+    filters: ChecksFilterState,
+    observedResults: Boolean = false,
+): List<ProbeListItem> {
     val query = filters.query.trim()
     return filter { item ->
         (query.isEmpty() || item.matchesQuery(query)) &&
             (filters.groupId == null || item.groupId == filters.groupId) &&
-            filters.status.matches(item) &&
+            (if (observedResults) filters.status.matchesObservation(item) else filters.status.matches(item)) &&
             (filters.protocol == null || item.protocol == filters.protocol)
     }
 }
@@ -43,6 +46,15 @@ private fun ChecksStatusFilter.matches(item: ProbeListItem): Boolean = when (thi
     ChecksStatusFilter.PENDING -> item.status == ProbeStatus.PENDING
     ChecksStatusFilter.DOWN -> item.status == ProbeStatus.DOWN
     ChecksStatusFilter.UNKNOWN -> item.status == ProbeStatus.UNKNOWN
+    ChecksStatusFilter.STALE -> item.freshness == ProbeFreshness.STALE
+}
+
+private fun ChecksStatusFilter.matchesObservation(item: ProbeListItem): Boolean = when (this) {
+    ChecksStatusFilter.ALL -> true
+    ChecksStatusFilter.UP -> item.observedResult == ObservedResult.ANSWERED
+    ChecksStatusFilter.PENDING -> item.observedResult == ObservedResult.RESPONSE_ERROR
+    ChecksStatusFilter.DOWN -> item.observedResult == ObservedResult.NO_RESPONSE
+    ChecksStatusFilter.UNKNOWN -> item.observedResult == ObservedResult.NOT_CHECKED
     ChecksStatusFilter.STALE -> item.freshness == ProbeFreshness.STALE
 }
 

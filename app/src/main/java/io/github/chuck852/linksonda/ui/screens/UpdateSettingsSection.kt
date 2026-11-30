@@ -20,7 +20,7 @@ import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.settings.AppSettings
 import io.github.chuck852.linksonda.settings.UpdateChannel
 import io.github.chuck852.linksonda.settings.UpdateCheckStatus
-import io.github.chuck852.linksonda.ui.components.SectionHeader
+import io.github.chuck852.linksonda.ui.components.Disclosure
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.updater.DownloadProgress
 import io.github.chuck852.linksonda.updater.InstallState
@@ -46,86 +46,83 @@ internal fun UpdatesSection(
     actions: UpdaterActions,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_updates_title))
-        Text(
-            text = stringResource(
-                R.string.settings_updates_current,
-                BuildConfig.VERSION_NAME,
-                BuildConfig.VERSION_CODE,
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_updates_auto),
-            supportingText = stringResource(R.string.settings_updates_auto_body),
-            checked = settings.updateChecksEnabled,
-            onCheckedChange = { enabled ->
-                onSettingsChange { it.copy(updateChecksEnabled = enabled) }
-            },
-        )
-
-        SettingsSubheading(stringResource(R.string.settings_updates_channel_title))
-        Column(modifier = Modifier.selectableGroup()) {
-            for (channel in UpdateChannel.entries) {
-                SettingsRadioRow(
-                    title = stringResource(channel.titleRes()),
-                    body = stringResource(channel.bodyRes()),
-                    selected = settings.updateChannel == channel,
-                    onClick = {
-                        if (settings.updateChannel != channel) {
-                            onSettingsChange { it.changeChannel(channel) }
-                        }
-                    },
-                )
-            }
-        }
-
-        Text(
-            text = lastCheckText(settings.lastUpdateCheckAt),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (state.checking) {
-            Text(
-                text = stringResource(R.string.settings_updates_checking),
-                style = MaterialTheme.typography.bodyMedium,
+    Disclosure(
+        title = stringResource(R.string.settings_updates_title),
+        summary = stringResource(
+            R.string.settings_update_summary, BuildConfig.VERSION_NAME, stringResource(settings.updateChannel.titleRes()),
+        ),
+    ) {
+        SettingsSectionContent {
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_updates_auto),
+                supportingText = stringResource(R.string.settings_updates_auto_body),
+                checked = settings.updateChecksEnabled,
+                onCheckedChange = { enabled ->
+                    onSettingsChange { it.copy(updateChecksEnabled = enabled) }
+                },
             )
-        } else {
-            Button(
-                onClick = actions.checkNow,
-                enabled = !state.checking,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = LinkSondaSpacing.minTouchTarget),
-            ) {
-                Text(stringResource(R.string.settings_updates_check))
-            }
-        }
 
-        statusText(settings, state)?.let { status ->
+            SettingsSubheading(stringResource(R.string.settings_updates_channel_title))
+            Column(modifier = Modifier.selectableGroup()) {
+                for (channel in UpdateChannel.entries) {
+                    SettingsRadioRow(
+                        title = stringResource(channel.titleRes()),
+                        body = stringResource(channel.bodyRes()),
+                        selected = settings.updateChannel == channel,
+                        onClick = {
+                            if (settings.updateChannel != channel) {
+                                onSettingsChange { it.changeChannel(channel) }
+                            }
+                        },
+                    )
+                }
+            }
+
             Text(
-                text = status,
-                style = MaterialTheme.typography.bodyMedium,
+                text = lastCheckText(settings.lastUpdateCheckAt),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        state.error?.let { error ->
-            SettingsNote(errorText(error))
-        }
+            if (state.checking) {
+                Text(
+                    text = stringResource(R.string.settings_updates_checking),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                Button(
+                    onClick = actions.checkNow,
+                    enabled = !state.checking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = LinkSondaSpacing.minTouchTarget),
+                ) {
+                    Text(stringResource(R.string.settings_updates_check))
+                }
+            }
 
-        state.available?.let { update ->
-            UpdateAvailableCard(
-                update = update,
-                state = state,
-                actions = actions,
-            )
+            statusText(settings, state)?.let { status ->
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            state.error?.let { error ->
+                SettingsNote(errorText(error))
+            }
+
+            state.available?.let { update ->
+                UpdateAvailableCard(
+                    update = update,
+                    state = state,
+                    actions = actions,
+                )
+            }
+            if (BuildConfig.DEBUG) {
+                SettingsNote(stringResource(R.string.settings_updates_disabled_debug))
+            }
+            SettingsNote(stringResource(R.string.settings_updates_source))
         }
-        if (BuildConfig.DEBUG) {
-            SettingsNote(stringResource(R.string.settings_updates_disabled_debug))
-        }
-        SettingsNote(stringResource(R.string.settings_updates_source))
     }
 }
 

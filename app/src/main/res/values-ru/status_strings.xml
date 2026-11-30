@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="status_confirmed_up">Работоспособность подтверждена</string>
-    <string name="overview_protocol_results">Результаты по протоколам</string>
     <string name="overview_evidence_incomplete">Неполные данные · последнее наблюдение %1$d с назад</string>
     <string name="overview_evidence_missing">Нет наблюдений в этом контексте</string>
     <string name="last_result_fresh">Последний результат актуален</string>

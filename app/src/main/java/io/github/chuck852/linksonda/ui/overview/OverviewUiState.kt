@@ -7,11 +7,10 @@ import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeId
-import io.github.chuck852.linksonda.domain.ProbeDiagnostic
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 
-enum class OverviewMonitoring { NOT_CONFIGURED, RUNNING, PAUSED }
+enum class OverviewMonitoring { NOT_CONFIGURED, RUNNING, PAUSED, STOPPED, STARTING, STOPPING, INTERRUPTED }
 
 enum class OverviewFreshness { MISSING, FRESH, STALE }
 
@@ -95,10 +94,11 @@ data class OverviewUiState(
     val manualCheck: ManualCheckState = ManualCheckState.UNAVAILABLE,
     val isDemo: Boolean = false,
     val protocols: List<ProtocolUiSummary> = emptyList(),
-    val diagnostics: List<ProbeDiagnostic> = emptyList(),
+    val lastObservationAge: Long? = null,
 ) {
     init {
         require(lastUpdatedSecondsAgo == null || lastUpdatedSecondsAgo >= 0)
+        require(lastObservationAge == null || lastObservationAge >= 0)
         require(groups.map { it.id }.distinct().size == groups.size)
         require(probes.map { it.id }.distinct().size == probes.size)
     }

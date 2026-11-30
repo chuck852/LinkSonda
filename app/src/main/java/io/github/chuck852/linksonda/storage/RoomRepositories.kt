@@ -91,6 +91,7 @@ class RoomProfileRepository(
                         probeId = config.id.value,
                         revision = config.revision.value,
                         position = position,
+                        networkControl = config.id in profile.networkControlProbeIds,
                         enabled = existing[config.id.value]?.enabled ?: (config.id !in profile.disabledProbeIds),
                         statusEpoch = existing[config.id.value]
                             ?.takeIf { samePolicy && it.revision == config.revision.value }?.statusEpoch
@@ -179,6 +180,7 @@ class RoomProfileRepository(
                 repeatInterval = entity.repeatIntervalMillis?.milliseconds,
             ),
             disabledProbeIds = links.filterNot { it.enabled }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
+            networkControlProbeIds = links.filter { it.networkControl }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
         )
         return StoredProfile(
             definition,

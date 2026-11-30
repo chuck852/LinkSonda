@@ -26,8 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -61,7 +59,7 @@ import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.settings.AppLanguage
 import io.github.chuck852.linksonda.settings.AppSettings
 import io.github.chuck852.linksonda.settings.notificationPermissionUiState
-import io.github.chuck852.linksonda.ui.components.SectionHeader
+import io.github.chuck852.linksonda.ui.components.Disclosure
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.ThemeBrightness
 import io.github.chuck852.linksonda.ui.theme.ThemeMode
@@ -79,46 +77,46 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
     ) {
-        item {
-            AppearanceSection(
-                settings = settings,
-                onSettingsChange = onSettingsChange,
+        item("color-mode") {
+            SettingsChoices(
+                title = stringResource(R.string.settings_theme_mode_title),
+                choices = ThemeMode.entries,
+                current = settings.themeMode,
+                label = { stringResource(it.titleRes()) },
+                detail = { stringResource(it.bodyRes()) },
+                onChange = { mode -> onSettingsChange { it.copy(themeMode = mode) } },
             )
         }
-        item {
-            MonitoringSection()
+        item("brightness") {
+            SettingsChoices(
+                title = stringResource(R.string.settings_brightness_title),
+                choices = ThemeBrightness.entries,
+                current = settings.themeBrightness,
+                label = { stringResource(it.titleRes()) },
+                onChange = { brightness -> onSettingsChange { it.copy(themeBrightness = brightness) } },
+            )
+        }
+        item("language") {
+            SettingsChoices(
+                title = stringResource(R.string.settings_language_title),
+                choices = AppLanguage.entries,
+                current = settings.language,
+                label = { stringResource(it.titleRes()) },
+                onChange = { language -> onSettingsChange { it.copy(language = language) } },
+            )
+        }
+        item("notifications") { NotificationsSection(settings, onSettingsChange) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            item("local-network") { LocalNetworkPermissionSection() }
         }
         if (backgroundApprovalContent != null) {
-            item { backgroundApprovalContent() }
+            item("approved-requests") { backgroundApprovalContent() }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            item { LocalNetworkPermissionSection() }
-        }
-        item {
-            NotificationsSection(
-                settings = settings,
-                onSettingsChange = onSettingsChange,
-            )
-        }
-        item {
-            HistorySection(
-                settings = settings,
-                onSettingsChange = onSettingsChange,
-            )
-        }
-        item {
-            UpdatesSection(
-                settings = settings,
-                state = updaterState,
-                actions = updaterActions,
-                onSettingsChange = onSettingsChange,
-            )
-        }
-        item {
-            LocalDataSection()
-        }
+        item("history") { HistorySection(settings, onSettingsChange) }
+        item("updates") { UpdatesSection(settings, updaterState, updaterActions, onSettingsChange) }
+        item("about") { LocalDataSection() }
     }
 }
 
@@ -153,106 +151,67 @@ private fun LocalNetworkPermissionSection() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_local_network_title))
-        SettingsNote(stringResource(R.string.settings_local_network_body))
-        Text(
-            text = stringResource(
-                if (permissionGranted) R.string.settings_local_network_allowed else R.string.settings_local_network_off,
-            ),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (!permissionGranted) {
-            TextButton(
-                onClick = {
-                    if (openSettingsInstead) {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(Uri.fromParts("package", context.packageName, null)),
-                        )
-                    } else {
-                        permissionLauncher.launch(permission)
-                    }
-                },
-                modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
-            ) {
-                Text(
-                    stringResource(
+    Disclosure(
+        title = stringResource(R.string.settings_local_network_title),
+        summary = stringResource(
+            if (permissionGranted) R.string.settings_local_network_allowed else R.string.settings_local_network_off,
+        ),
+    ) {
+        SettingsSectionContent {
+            SettingsNote(stringResource(R.string.settings_local_network_body))
+            if (!permissionGranted) {
+                TextButton(
+                    onClick = {
                         if (openSettingsInstead) {
-                            R.string.settings_local_network_open_settings
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(Uri.fromParts("package", context.packageName, null)),
+                            )
                         } else {
-                            R.string.settings_local_network_request
-                        },
-                    ),
-                )
+                            permissionLauncher.launch(permission)
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+                ) {
+                    Text(
+                        stringResource(
+                            if (openSettingsInstead) {
+                                R.string.settings_local_network_open_settings
+                            } else {
+                                R.string.settings_local_network_request
+                            },
+                        ),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AppearanceSection(
-    settings: AppSettings,
-    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+private fun <T> SettingsChoices(
+    title: String,
+    choices: List<T>,
+    current: T,
+    label: @Composable (T) -> String,
+    onChange: (T) -> Unit,
+    detail: (@Composable (T) -> String)? = null,
+    note: (@Composable () -> Unit)? = null,
 ) {
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_appearance_title))
-
-        SettingsSubheading(stringResource(R.string.settings_theme_mode_title))
-        Column(modifier = Modifier.selectableGroup()) {
-            for (mode in ThemeMode.entries) {
-                SettingsRadioRow(
-                    title = stringResource(mode.titleRes()),
-                    body = stringResource(mode.bodyRes()),
-                    selected = settings.themeMode == mode,
-                    onClick = {
-                        if (settings.themeMode != mode) {
-                            onSettingsChange { it.copy(themeMode = mode) }
-                        }
-                    },
-                )
+    Disclosure(title = title, summary = label(current)) {
+        SettingsSectionContent {
+            Column(modifier = Modifier.selectableGroup()) {
+                for (choice in choices) {
+                    SettingsRadioRow(
+                        title = label(choice),
+                        body = detail?.invoke(choice),
+                        selected = current == choice,
+                        onClick = { if (current != choice) onChange(choice) },
+                    )
+                }
             }
+            note?.invoke()
         }
-
-        SettingsSubheading(stringResource(R.string.settings_brightness_title))
-        Column(modifier = Modifier.selectableGroup()) {
-            for (brightness in ThemeBrightness.entries) {
-                SettingsRadioRow(
-                    title = stringResource(brightness.titleRes()),
-                    selected = settings.themeBrightness == brightness,
-                    onClick = {
-                        if (settings.themeBrightness != brightness) {
-                            onSettingsChange { it.copy(themeBrightness = brightness) }
-                        }
-                    },
-                )
-            }
-        }
-
-        SettingsSubheading(stringResource(R.string.settings_language_title))
-        Column(modifier = Modifier.selectableGroup()) {
-            for (language in AppLanguage.entries) {
-                SettingsRadioRow(
-                    title = stringResource(language.titleRes()),
-                    selected = settings.language == language,
-                    onClick = {
-                        if (settings.language != language) {
-                            onSettingsChange { it.copy(language = language) }
-                        }
-                    },
-                )
-            }
-        }
-        SettingsNote(stringResource(R.string.settings_language_restart))
-    }
-}
-
-@Composable
-private fun MonitoringSection() {
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_monitoring_title))
-        SettingsNote(stringResource(R.string.monitoring_overview_settings))
     }
 }
 
@@ -313,39 +272,43 @@ private fun NotificationsSection(
         preferenceEnabled = settings.notificationsEnabled,
     )
 
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_notifications_title))
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_notifications_switch),
-            supportingText = stringResource(R.string.settings_notifications_body),
-            checked = permissionUi.effectiveEnabled,
-            onCheckedChange = { enabled ->
-                when {
-                    !enabled -> onSettingsChange { it.copy(notificationsEnabled = false) }
+    Disclosure(
+        title = stringResource(R.string.settings_notifications_title),
+        summary = stringResource(if (permissionUi.effectiveEnabled) R.string.settings_state_on else R.string.settings_state_off),
+    ) {
+        SettingsSectionContent {
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_notifications_switch),
+                supportingText = stringResource(R.string.settings_notifications_body),
+                checked = permissionUi.effectiveEnabled,
+                onCheckedChange = { enabled ->
+                    when {
+                        !enabled -> onSettingsChange { it.copy(notificationsEnabled = false) }
 
-                    permissionGranted -> onSettingsChange {
-                        it.copy(
-                            notificationsEnabled = true,
-                            notificationsPermissionRequested = true,
-                        )
+                        permissionGranted -> onSettingsChange {
+                            it.copy(
+                                notificationsEnabled = true,
+                                notificationsPermissionRequested = true,
+                            )
+                        }
+
+                        else -> permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-
-                    else -> permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
-        )
-        if (permissionUi.showRationale) {
-            Text(
-                text = stringResource(R.string.settings_notifications_denied),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                },
             )
-            TextButton(
-                onClick = openNotificationSettings,
-                modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
-            ) {
-                Text(stringResource(R.string.settings_notifications_open_settings))
+            if (permissionUi.showRationale) {
+                Text(
+                    text = stringResource(R.string.settings_notifications_denied),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(
+                    onClick = openNotificationSettings,
+                    modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+                ) {
+                    Text(stringResource(R.string.settings_notifications_open_settings))
+                }
             }
         }
     }
@@ -356,41 +319,35 @@ private fun HistorySection(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_history_title))
-        SettingsSubheading(stringResource(R.string.settings_history_retention))
-        Column(modifier = Modifier.selectableGroup()) {
-            for (days in AppSettings.HISTORY_RETENTION_DAYS) {
-                SettingsRadioRow(
-                    title = pluralStringResource(R.plurals.settings_history_days, days, days),
-                    selected = settings.historyRetentionDays == days,
-                    onClick = {
-                        if (settings.historyRetentionDays != days) {
-                            onSettingsChange { it.copy(historyRetentionDays = days) }
-                        }
-                    },
-                )
-            }
-        }
-        SettingsNote(stringResource(R.string.settings_history_retention_on_start))
-    }
+    SettingsChoices(
+        title = stringResource(R.string.settings_history_retention),
+        choices = AppSettings.HISTORY_RETENTION_DAYS,
+        current = settings.historyRetentionDays,
+        label = { days -> pluralStringResource(R.plurals.settings_history_days, days, days) },
+        onChange = { days -> onSettingsChange { it.copy(historyRetentionDays = days) } },
+        note = { SettingsNote(stringResource(R.string.settings_history_retention_on_start)) },
+    )
 }
 
 @Composable
 private fun LocalDataSection() {
-    SettingsCard {
-        SectionHeader(stringResource(R.string.settings_local_data_title))
-        Text(
-            text = stringResource(R.string.settings_local_data_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Disclosure(
+        title = stringResource(R.string.settings_about_title),
+        summary = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+    ) {
+        SettingsSectionContent {
+            SettingsNote(stringResource(R.string.settings_local_data_body))
+        }
     }
+}
+
+@Composable
+internal fun SettingsSectionContent(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.padding(horizontal = LinkSondaSpacing.screen, vertical = LinkSondaSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        content = content,
+    )
 }
 
 @Composable
@@ -515,23 +472,6 @@ internal fun SettingsNote(text: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
-            content = content,
-        )
-    }
 }
 
 private fun hasNotificationPermission(context: Context): Boolean =

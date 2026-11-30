@@ -91,6 +91,7 @@ data class ProbeEditorState(
     val timeoutSeconds: String = "5",
     val packetCount: String = "4",
     val minimumReplies: String = "3",
+    val networkControl: Boolean = false,
 ) {
     init {
         require(probeId.isNotBlank())
@@ -385,7 +386,12 @@ data class ProbeEditorState(
             port = defaultPort(protocol),
         )
 
-        fun from(config: ProbeConfig, groupId: String, groupName: String): ProbeEditorState {
+        fun from(
+            config: ProbeConfig,
+            groupId: String,
+            groupName: String,
+            networkControl: Boolean = false,
+        ): ProbeEditorState {
             val base = ProbeEditorState(
                 probeId = config.id.value,
                 name = config.name,
@@ -393,6 +399,7 @@ data class ProbeEditorState(
                 groupName = groupName,
                 protocol = config.request.toProtocol(),
                 timeoutSeconds = formatSeconds(config.timeout),
+                networkControl = networkControl,
             )
             return when (val request = config.request) {
                 is ProbeRequest.TcpConnect -> base.copy(
@@ -621,6 +628,7 @@ val ProbeEditorStateSaver: Saver<ProbeEditorState, Any> = mapSaver(
             "timeoutSeconds" to state.timeoutSeconds,
             "packetCount" to state.packetCount,
             "minimumReplies" to state.minimumReplies,
+            "networkControl" to state.networkControl,
         )
     },
     restore = { values ->
@@ -654,6 +662,7 @@ val ProbeEditorStateSaver: Saver<ProbeEditorState, Any> = mapSaver(
             timeoutSeconds = values["timeoutSeconds"] as? String ?: "5",
             packetCount = values["packetCount"] as? String ?: "4",
             minimumReplies = values["minimumReplies"] as? String ?: "3",
+            networkControl = values["networkControl"] as? Boolean ?: false,
         )
     },
 )

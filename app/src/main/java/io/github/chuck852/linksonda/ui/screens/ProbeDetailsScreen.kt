@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,12 +22,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.IpFamily
+import io.github.chuck852.linksonda.domain.ProbeFreshness
+import io.github.chuck852.linksonda.domain.ProbeStatus
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
@@ -35,13 +39,16 @@ import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.ui.checks.CheckStatusBadges
-import io.github.chuck852.linksonda.ui.checks.FreshnessBadge
-import io.github.chuck852.linksonda.ui.checks.OutcomeBadge
+import io.github.chuck852.linksonda.ui.checks.ObservedResult
 import io.github.chuck852.linksonda.ui.checks.ProbeActions
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAvailability
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.ui.checks.display
 import io.github.chuck852.linksonda.ui.checks.formatEndpoint
 import io.github.chuck852.linksonda.ui.checks.label
+import io.github.chuck852.linksonda.ui.checks.observedResult
+import io.github.chuck852.linksonda.ui.checks.observedResultText
+import io.github.chuck852.linksonda.ui.components.Disclosure
 import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
@@ -49,7 +56,7 @@ import io.github.chuck852.linksonda.ui.overview.NetworkContextValues
 import io.github.chuck852.linksonda.ui.overview.networkText
 import io.github.chuck852.linksonda.ui.overview.networkUiSummary
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
-import io.github.chuck852.linksonda.ui.theme.ProbeLifecycleBadge
+import io.github.chuck852.linksonda.ui.theme.visual
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,6 +68,7 @@ fun ProbeDetailsScreen(
     isRunning: Boolean = false,
     modifier: Modifier = Modifier,
     backgroundApprovalContent: (@Composable () -> Unit)? = null,
+    assessRequest: (suspend (ProbeConfig) -> ProbeEditorAvailability)? = null,
 ) {
     if (item == null) {
         LazyColumn(
@@ -80,176 +88,166 @@ fun ProbeDetailsScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
     ) {
-        item { HeaderCard(item, isDemo) }
-        item { ActionsCard(item, actions, isDemo, isRunning) }
-        if (backgroundApprovalContent != null) {
-            item { backgroundApprovalContent() }
+        item("header") {
+            Column(verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall)) {
+                SectionHeader(item.config.name)
+                Text(
+                    text = stringResource(R.string.profile_check_detail, stringResource(item.protocol.label()), item.groupName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (item.isNetworkControl) {
+                    Text(
+                        stringResource(R.string.check_network_control_role),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                if (isDemo) CheckStatusBadges(item, isDemo = true)
+                DetailActions(item, actions, isDemo, isRunning)
+            }
         }
-        item { ConfigurationCard(item) }
-        item { ResultCard(item) }
-        item { PhasesCard(item) }
-        item { ObservationsCard(item) }
-        item { HistoryCard(history) }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeaderCard(item: ProbeListItem, isDemo: Boolean) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            Text(
-                text = item.config.name,
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
-            ) {
-                CheckStatusBadges(item, isDemo)
-                FreshnessBadge(freshness = item.freshness, describeResult = !isDemo)
-                OutcomeBadge(item = item, showMatchedAndFailed = !isDemo)
-                if (item.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
-                    ProbeLifecycleBadge(lifecycle = item.state.lifecycle)
+        item("result") { ResultCard(item) }
+        item("measurements") {
+            Disclosure(title = stringResource(R.string.probe_details_measurements)) {
+                DetailsContent {
+                    val recorded = item.lastCompleted ?: item.latestSkipped
+                    if (recorded != null) {
+                        RecordedNetworkContext(recorded)
+                        recorded.diagnosticFacts?.peers.orEmpty().distinctBy { it.ip to it.viaProxy }.forEach { peer ->
+                            LabeledValue(
+                                stringResource(if (peer.viaProxy) R.string.detail_proxy_peer else R.string.detail_remote_peer),
+                                peer.ip,
+                                valueFontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                    PhasesSection(item)
+                    ObservationsSection(item)
                 }
             }
-            Text(
-                text = "${item.groupName} · ${stringResource(item.protocol.label())}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = item.target,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        item("history") {
+            Disclosure(title = stringResource(R.string.probe_details_history_title)) {
+                DetailsContent { HistorySection(history) }
+            }
+        }
+        item("configuration") {
+            Disclosure(
+                title = stringResource(R.string.probe_details_configuration),
+                summary = item.target,
+            ) {
+                DetailsContent {
+                    ConfigurationSection(item)
+                    if (item.isEnabled && assessRequest != null) {
+                        val assessment = produceState<ProbeEditorAvailability?>(null, item.key, assessRequest) {
+                            value = assessRequest(item.config)
+                        }.value
+                        val interval = if (item.isBackgroundHttpsApproved) {
+                            assessment?.background?.effectiveInterval
+                        } else {
+                            assessment?.manual?.effectiveInterval
+                        }
+                        interval?.let {
+                            Text(stringResource(R.string.editor_admission_interval, it.inWholeSeconds))
+                        }
+                    }
+                }
+            }
+        }
+        if (backgroundApprovalContent != null) {
+            item("background") { backgroundApprovalContent() }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActionsCard(
+private fun DetailActions(
     item: ProbeListItem,
     actions: ProbeActions,
     isDemo: Boolean,
     isRunning: Boolean,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
     ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            SectionHeader(stringResource(R.string.probe_details_actions))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        if (isRunning) {
+            Button(
+                onClick = { actions.onCancel?.invoke(item.key) },
+                enabled = actions.onCancel != null,
+                modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
             ) {
-                if (isRunning) {
-                    Button(
-                        onClick = { actions.onCancel?.invoke(item.key) },
-                        enabled = actions.onCancel != null,
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                } else {
-                    Button(
-                        onClick = { actions.onRetry?.invoke(item.key) },
-                        enabled = item.isEnabled && actions.onRetry != null,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.action_retry),
-                            modifier = Modifier.padding(start = LinkSondaSpacing.small),
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = { actions.onEdit?.invoke(item.key) },
-                    enabled = actions.onEdit != null,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.action_edit),
-                        modifier = Modifier.padding(start = LinkSondaSpacing.small),
-                    )
-                }
+                Text(stringResource(R.string.action_cancel))
             }
-            if (!isRunning && (!item.isEnabled || actions.onRetry == null)) {
-                Text(
-                    text = stringResource(
-                        if (item.isEnabled) R.string.action_retry_unavailable else R.string.probe_enable_to_run,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        } else {
+            Button(
+                onClick = { actions.onRetry?.invoke(item.key) },
+                enabled = item.isEnabled && actions.onRetry != null,
+                modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
-            }
-            if (actions.onEdit == null) {
                 Text(
-                    text = stringResource(R.string.action_edit_unavailable),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isDemo) {
-                Text(
-                    text = stringResource(R.string.action_demo),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.action_retry),
+                    modifier = Modifier.padding(start = LinkSondaSpacing.small),
                 )
             }
         }
+        OutlinedButton(
+            onClick = { actions.onEdit?.invoke(item.key) },
+            enabled = actions.onEdit != null,
+            modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.action_edit),
+                modifier = Modifier.padding(start = LinkSondaSpacing.small),
+            )
+        }
+    }
+    if (!isRunning && (!item.isEnabled || actions.onRetry == null)) {
+        Text(
+            text = stringResource(
+                if (item.isEnabled) R.string.action_retry_unavailable else R.string.probe_enable_to_run,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (actions.onEdit == null) {
+        Text(
+            text = stringResource(R.string.action_edit_unavailable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (isDemo) {
+        Text(
+            text = stringResource(R.string.action_demo),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun ConfigurationCard(item: ProbeListItem) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
-        ) {
-            SectionHeader(stringResource(R.string.probe_details_configuration))
-            DetailValue(R.string.probe_id_label, item.config.id.value, monospace = true)
-            DetailValue(R.string.probe_revision_label, item.config.revision.value.toString(), monospace = true)
-            DetailValue(R.string.probe_group_label, item.groupName)
-            DetailValue(R.string.probe_protocol_label, stringResource(item.protocol.label()))
-            DetailValue(R.string.probe_timeout_label, item.config.timeout.display(), monospace = true)
-            ConfigurationRequestRows(item.config)
-        }
-    }
+private fun ConfigurationSection(item: ProbeListItem) {
+    DetailValue(R.string.probe_id_label, item.config.id.value, monospace = true)
+    DetailValue(R.string.probe_revision_label, item.config.revision.value.toString(), monospace = true)
+    DetailValue(R.string.probe_group_label, item.groupName)
+    DetailValue(R.string.probe_protocol_label, stringResource(item.protocol.label()))
+    DetailValue(R.string.probe_timeout_label, item.config.timeout.display(), monospace = true)
+    ConfigurationRequestRows(item.config)
 }
 
 @Composable
@@ -346,32 +344,33 @@ private fun ResultCard(item: ProbeListItem) {
             SectionHeader(stringResource(R.string.probe_details_result))
             val completed = item.lastCompleted
             val skipped = item.latestSkipped
-            if (completed != null) {
-                OutcomeText(completed)
-                DetailValue(R.string.result_recorded_label, completed.recordedAt.display())
-                DetailValue(R.string.result_elapsed_label, completed.timing.elapsed.display(), monospace = true)
-                val restricted = completed.outcome as? ProbeOutcome.Restricted
-                restricted?.retryAt?.let {
-                    DetailValue(R.string.result_retry_label, it.display())
+            when {
+                skipped != null -> {
+                    Text(
+                        text = stringResource(R.string.result_skipped, stringResource(skipped.reason.label())),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    DetailValue(R.string.result_recorded_label, skipped.recordedAt.display())
+                    skipped.nextAllowedAt?.let {
+                        DetailValue(R.string.result_next_allowed_label, it.display())
+                    }
                 }
-                RecordedNetworkContext(completed)
-            }
-            if (skipped != null) {
-                Text(
-                    text = stringResource(R.string.result_skipped, stringResource(skipped.reason.label())),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                DetailValue(R.string.result_recorded_label, skipped.recordedAt.display())
-                skipped.nextAllowedAt?.let {
-                    DetailValue(R.string.result_next_allowed_label, it.display())
+                completed != null -> {
+                    OutcomeText(completed)
+                    if (item.freshness == ProbeFreshness.STALE) {
+                        Text(stringResource(R.string.last_result_stale))
+                    }
+                    DetailValue(R.string.result_recorded_label, completed.recordedAt.display())
+                    DetailValue(R.string.result_elapsed_label, completed.timing.elapsed.display(), monospace = true)
+                    val restricted = completed.outcome as? ProbeOutcome.Restricted
+                    restricted?.retryAt?.let {
+                        DetailValue(R.string.result_retry_label, it.display())
+                    }
                 }
-                RecordedNetworkContext(skipped)
+                else -> Text(stringResource(R.string.result_no_result), style = MaterialTheme.typography.titleMedium)
             }
-            if (completed == null && skipped == null) {
-                Text(
-                    text = stringResource(R.string.result_no_result),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+            if (item.isEnabled && item.confirmedStatus != ProbeStatus.UNKNOWN) {
+                DetailValue(R.string.overview_monitoring_status_label, stringResource(item.confirmedStatus.visual().label))
             }
         }
     }
@@ -399,91 +398,67 @@ private fun RecordedNetworkContext(result: ProbeResult) {
 
 @Composable
 private fun OutcomeText(completed: ProbeResult.Completed) {
-    when (val outcome = completed.outcome) {
-        ProbeOutcome.Matched -> Text(
-            text = stringResource(R.string.result_matched),
-            style = MaterialTheme.typography.titleMedium,
-        )
+    Text(completed.observedResultText(), style = MaterialTheme.typography.titleMedium)
+    val detail = when (val outcome = completed.outcome) {
+        ProbeOutcome.Matched -> completed.observations.http?.let { stringResource(R.string.result_matched) }
+        is ProbeOutcome.Failed -> if (completed.observedResult == ObservedResult.NO_RESPONSE) {
+            null
+        } else {
+            stringResource(R.string.result_failed, stringResource(outcome.reason.label()))
+        }
+        is ProbeOutcome.Inconclusive -> stringResource(R.string.result_inconclusive, stringResource(outcome.reason.label()))
+        is ProbeOutcome.Restricted -> stringResource(R.string.result_restricted, stringResource(outcome.reason.label()))
+    }
+    if (detail != null) {
+        Text(detail, style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
-        is ProbeOutcome.Failed -> Text(
-            text = stringResource(R.string.result_failed, stringResource(outcome.reason.label())),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.error,
-        )
+@Composable
+private fun DetailsContent(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.padding(LinkSondaSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
+    ) {
+        content()
+    }
+}
 
-        is ProbeOutcome.Inconclusive -> Text(
-            text = stringResource(R.string.result_inconclusive, stringResource(outcome.reason.label())),
-            style = MaterialTheme.typography.titleMedium,
+@Composable
+private fun PhasesSection(item: ProbeListItem) {
+    SectionHeader(stringResource(R.string.probe_details_phases))
+    val completed = item.lastCompleted
+    if (completed == null || completed.timing.phases.isEmpty()) {
+        Text(
+            text = stringResource(R.string.phases_none),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        is ProbeOutcome.Restricted -> Text(
-            text = stringResource(R.string.result_restricted, stringResource(outcome.reason.label())),
-            style = MaterialTheme.typography.titleMedium,
+    } else {
+        for (phase in ProbePhase.entries) {
+            val duration = completed.timing.phases[phase] ?: continue
+            DetailValue(phase.label(), duration.display(), monospace = true)
+        }
+        Text(
+            text = stringResource(R.string.phases_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun PhasesCard(item: ProbeListItem) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
-        ) {
-            SectionHeader(stringResource(R.string.probe_details_phases))
-            val completed = item.lastCompleted
-            if (completed == null || completed.timing.phases.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.phases_none),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                for (phase in ProbePhase.entries) {
-                    val duration = completed.timing.phases[phase] ?: continue
-                    DetailValue(phase.label(), duration.display(), monospace = true)
-                }
-                Text(
-                    text = stringResource(R.string.phases_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ObservationsCard(item: ProbeListItem) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
-        ) {
-            SectionHeader(stringResource(R.string.probe_details_observations))
-            val observations = item.lastCompleted?.observations
-            if (observations == null || observations.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.observations_none),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                ObservationsContent(observations)
-            }
-        }
+private fun ObservationsSection(item: ProbeListItem) {
+    SectionHeader(stringResource(R.string.probe_details_observations))
+    val observations = item.lastCompleted?.observations
+    if (observations == null || observations.isEmpty()) {
+        Text(
+            text = stringResource(R.string.observations_none),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        ObservationsContent(observations)
     }
 }
 
@@ -547,53 +522,39 @@ private fun ObservationsContent(observations: ProbeObservations) {
 }
 
 @Composable
-private fun HistoryCard(history: List<ProbeResult>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            SectionHeader(stringResource(R.string.probe_details_history_title))
-            if (history.isEmpty()) {
+private fun HistorySection(history: List<ProbeResult>) {
+    if (history.isEmpty()) {
+        Text(
+            text = stringResource(R.string.probe_details_history),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        history.take(10).forEach { result ->
+            Column(verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall)) {
                 Text(
-                    text = stringResource(R.string.probe_details_history),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = result.recordedAt.display(),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                history.take(10).forEach { result ->
-                    Column(verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall)) {
-                        Text(
-                            text = result.recordedAt.display(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        when (result) {
-                            is ProbeResult.Completed -> OutcomeText(result)
-                            is ProbeResult.Skipped -> Text(
-                                text = stringResource(
-                                    R.string.result_skipped,
-                                    stringResource(result.reason.label()),
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.network_context_history_summary,
-                                networkText(networkUiSummary(result.networkAtRun)),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                when (result) {
+                    is ProbeResult.Completed -> OutcomeText(result)
+                    is ProbeResult.Skipped -> Text(
+                        text = stringResource(
+                            R.string.result_skipped,
+                            stringResource(result.reason.label()),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
+                Text(
+                    text = stringResource(
+                        R.string.network_context_history_summary,
+                        networkText(networkUiSummary(result.networkAtRun)),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

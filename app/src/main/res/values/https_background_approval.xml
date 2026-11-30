@@ -15,5 +15,4 @@
     <string name="https_background_approval_error">Could not save the change. Try again.</string>
     <string name="https_background_approval_settings_title">Approved HTTPS requests</string>
     <string name="https_background_approval_settings_empty">There are no approved background requests. You can approve a saved HTTPS request in Check details.</string>
-    <string name="https_background_approval_settings_summary">These approvals apply across profiles on this device. Revoking an approval prevents new background attempts for that request. An already admitted operation can finish if the session continues.</string>
 </resources>

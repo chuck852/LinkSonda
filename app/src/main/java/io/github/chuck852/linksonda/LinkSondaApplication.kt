@@ -94,6 +94,7 @@ class LinkSondaApplication : Application() {
                 LinkSondaDatabase.MIGRATION_1_2,
                 LinkSondaDatabase.MIGRATION_2_3,
                 LinkSondaDatabase.MIGRATION_3_4,
+                LinkSondaDatabase.MIGRATION_4_5,
             )
             .build()
     }

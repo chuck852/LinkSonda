@@ -163,6 +163,11 @@ internal fun LinkSondaApp(
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+    val approvedHttpsProbeIds = remember(activeStoredProfile, approvedHttpsKeys, httpsApprovalTarget) {
+        activeStoredProfile?.preset?.probes.orEmpty().mapNotNull { config ->
+            config.id.takeIf { httpsApprovalTarget(config)?.targetKey?.let(approvedHttpsKeys::contains) == true }
+        }.toSet()
+    }
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
             delay(5_000)
@@ -179,7 +184,9 @@ internal fun LinkSondaApp(
         currentNetwork,
         networkKnownOffline,
         monitoringState?.phase,
+        monitoringEligible,
         profileStatus,
+        approvedHttpsProbeIds,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -194,10 +201,18 @@ internal fun LinkSondaApp(
                 profileStatus,
                 networkKnownOffline,
                 executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
+                approvedHttpsProbeIds,
             )?.copy(monitoring = when (monitoringState?.phase) {
                 MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
                 MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
-                else -> OverviewMonitoring.NOT_CONFIGURED
+                MonitoringPhase.STARTING -> OverviewMonitoring.STARTING
+                MonitoringPhase.STOPPING -> OverviewMonitoring.STOPPING
+                MonitoringPhase.INTERRUPTED -> OverviewMonitoring.INTERRUPTED
+                MonitoringPhase.IDLE, null -> if (monitoringEligible) {
+                    OverviewMonitoring.STOPPED
+                } else {
+                    OverviewMonitoring.NOT_CONFIGURED
+                }
             }) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
         }
     }
@@ -533,8 +548,24 @@ internal fun LinkSondaApp(
                     editorBusy = true
                     editorStatus = null
                     val saved = try {
-                        val updated = targetProfile.addOrReplaceProbe(draft.config, draft.groupName)
-                        if (profileSaver(updated)) draft.config else null
+                        val updated = targetProfile.addOrReplaceProbe(
+                            draft.config, draft.groupName, networkControl = draft.networkControl,
+                        )
+                        if (!profileSaver(updated)) {
+                            null
+                        } else {
+                            // The profile editor and copy action must see the committed role
+                            // before they can write another snapshot of the profile.
+                            val committed = snapshotFlow {
+                                latestProfiles.firstOrNull { it.id == targetProfile.id }
+                            }.first { current ->
+                                current == null || (
+                                    current.preset.probes.any { it == draft.config } &&
+                                        (draft.config.id in current.networkControlProbeIds) == draft.networkControl
+                                    )
+                            }
+                            committed?.preset?.probes?.firstOrNull { it.key == draft.config.key }
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -654,6 +685,7 @@ internal fun LinkSondaApp(
                             onRunManualCheck = onRunManualCheck,
                             onCancelManualCheck = onCancelManualCheck,
                             onOpenProfiles = openProfiles,
+                            onProbeClick = { navigation = navigation.openProbeDetails(it.id.value) },
                             monitoringContent = if (monitoringState != null && monitoringActions != null) {
                                 {
                                     BackgroundMonitoringCard(
@@ -707,6 +739,7 @@ internal fun LinkSondaApp(
                             actions = probeActions,
                             isDemo = currentOverview.isDemo,
                             history = item?.let { recentHistory[it.key] } ?: emptyList(),
+                            assessRequest = editorActions.assess,
                             isRunning = item?.key?.let { it in runningKeys } == true,
                             backgroundApprovalContent = if (item != null && target != null && activeStoredProfile != null &&
                                 onSetHttpsApproval != null
@@ -761,10 +794,13 @@ internal fun LinkSondaApp(
                                 route.probeId,
                                 route.initialProtocol,
                                 item?.key,
+                                item?.isNetworkControl,
                                 defaultGroup?.id,
                             ) {
                                 if (item != null) {
-                                    ProbeEditorState.from(item.config, item.groupId, item.groupName)
+                                    ProbeEditorState.from(
+                                        item.config, item.groupId, item.groupName, item.isNetworkControl,
+                                    )
                                 } else {
                                     ProbeEditorState.forNew(
                                         probeId = newProbeId,

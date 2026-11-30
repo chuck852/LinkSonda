@@ -5,6 +5,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.chuck852.linksonda.domain.MonitoringProfile
+import io.github.chuck852.linksonda.domain.addOrReplaceProbe
+import io.github.chuck852.linksonda.domain.copyMonitoringProfile
+import io.github.chuck852.linksonda.domain.diagnosticVersion
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeRequest
@@ -244,12 +247,15 @@ class RoomStorageTest {
         val result = StorageFixtures.completed()
         try {
             context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { legacy ->
-                createVersionOneSchema(legacy)
-                seedVersionOneProfile(legacy, profile, result)
+                createSchema(legacy, version = 1)
+                seedProfile(legacy, profile, result)
             }
 
             fun openMigrated() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, databaseName)
-                .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3, LinkSondaDatabase.MIGRATION_3_4)
+                .addMigrations(
+                    LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3,
+                    LinkSondaDatabase.MIGRATION_3_4, LinkSondaDatabase.MIGRATION_4_5,
+                )
                 .build()
 
             val migrated = openMigrated()
@@ -278,8 +284,59 @@ class RoomStorageTest {
         }
     }
 
-    private fun createVersionOneSchema(db: SQLiteDatabase) {
-        val schemaPath = "schemas/${LinkSondaDatabase::class.java.name}/1.json"
+    @Test
+    fun versionFourMigrationKeepsHistoryAndControlRoleSurvivesReopenAndCopy() = runBlocking {
+        val name = "profile-role-migration.db"
+        val original = StorageFixtures.profile()
+        val tcp = StorageFixtures.tcp
+        val legacyResult = StorageFixtures.completed()
+        val copiedId = ProfileId("role-copy")
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, name)
+            .addMigrations(LinkSondaDatabase.MIGRATION_4_5)
+            .build()
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { legacy ->
+                createSchema(legacy, version = 4)
+                seedProfile(legacy, original, legacyResult)
+                legacy.execSQL("UPDATE profile_probes SET enabled = 0 WHERE probe_id = ?", arrayOf(StorageFixtures.dns.id.value))
+            }
+            val migrated = original.copy(disabledProbeIds = setOf(StorageFixtures.dns.id))
+            val promoted = migrated.addOrReplaceProbe(tcp, "Web", networkControl = true)
+            val revisedVersion = promoted.diagnosticVersion()
+            assertTrue(migrated.diagnosticVersion() != revisedVersion)
+            assertEquals(tcp.key, promoted.preset.probes.first().key)
+            val upgraded = open()
+            try {
+                val profiles = RoomProfileRepository(upgraded)
+                assertEquals(migrated, profiles.readProfile(original.id))
+                assertEquals(listOf(legacyResult), RoomResultRepository(upgraded).observeResults(legacyResult.context).first())
+                profiles.saveProfile(promoted)
+                profiles.saveProfile(copyMonitoringProfile(requireNotNull(profiles.readProfile(original.id)), copiedId, "Copy"))
+            } finally {
+                upgraded.close()
+            }
+            val reopened = open()
+            try {
+                val profiles = RoomProfileRepository(reopened)
+                val restored = requireNotNull(profiles.readProfile(original.id))
+                val copy = requireNotNull(profiles.readProfile(copiedId))
+                assertEquals(promoted, restored)
+                assertEquals(revisedVersion, restored.diagnosticVersion())
+                assertEquals(setOf(copy.preset.probes.first().id), copy.networkControlProbeIds)
+                assertTrue(tcp.id !in copy.networkControlProbeIds)
+                assertEquals(tcp.request, copy.preset.probes.first().request)
+                assertEquals(listOf(legacyResult), RoomResultRepository(reopened).observeResults(legacyResult.context).first())
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun createSchema(db: SQLiteDatabase, version: Int) {
+        val schemaPath = "schemas/${LinkSondaDatabase::class.java.name}/$version.json"
         val schemaFile = sequenceOf(File(schemaPath), File("app", schemaPath)).first(File::isFile)
         val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
         val entities = schema.getJSONArray("entities")
@@ -295,11 +352,11 @@ class RoomStorageTest {
         }
         val setup = schema.getJSONArray("setupQueries")
         for (index in 0 until setup.length()) db.execSQL(setup.getString(index))
-        db.version = 1
+        db.version = version
         db.setForeignKeyConstraintsEnabled(true)
     }
 
-    private fun seedVersionOneProfile(
+    private fun seedProfile(
         db: SQLiteDatabase,
         profile: MonitoringProfile,
         result: ProbeResult.Completed,
@@ -324,7 +381,7 @@ class RoomStorageTest {
                 ),
             )
             db.execSQL(
-                "INSERT INTO profile_probes VALUES (?, ?, ?, ?)",
+                "INSERT INTO profile_probes (profile_id, probe_id, revision, position) VALUES (?, ?, ?, ?)",
                 arrayOf<Any?>(profile.id.value, probe.id.value, probe.revision.value, position),
             )
         }

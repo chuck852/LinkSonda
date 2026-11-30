@@ -2,14 +2,10 @@ package io.github.chuck852.linksonda.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -32,8 +29,8 @@ import androidx.compose.ui.text.font.FontFamily
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.network.AdmissionPolicy
 import io.github.chuck852.linksonda.network.UserHttpsApprovalTarget
+import io.github.chuck852.linksonda.ui.components.Disclosure
 import io.github.chuck852.linksonda.ui.components.LabeledValue
-import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -68,28 +65,17 @@ internal fun HttpsBackgroundApprovalCard(
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    Disclosure(
+        title = stringResource(R.string.https_background_approval_title),
+        summary = stringResource(
+            when {
+                approved -> R.string.https_background_approval_allowed
+                revoked -> R.string.https_background_approval_revoked
+                else -> R.string.https_background_approval_missing
+            },
         ),
     ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            SectionHeader(stringResource(R.string.https_background_approval_title))
-            Text(
-                text = stringResource(
-                    when {
-                        approved -> R.string.https_background_approval_allowed
-                        revoked -> R.string.https_background_approval_revoked
-                        else -> R.string.https_background_approval_missing
-                    },
-                ),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.titleSmall,
-            )
+        SettingsSectionContent {
             ApprovalRequest(target)
             ApprovalLimits()
             if (failed) ApprovalError()
@@ -142,25 +128,14 @@ internal fun ApprovedHttpsRequestsSection(
     var saving by remember { mutableStateOf(false) }
     var saved by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+    Disclosure(
+        title = stringResource(R.string.https_background_approval_settings_title),
+        summary = pluralStringResource(R.plurals.settings_approved_count, targets.size, targets.size),
     ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
-        ) {
-            SectionHeader(stringResource(R.string.https_background_approval_settings_title))
+        SettingsSectionContent {
             if (targets.isEmpty()) {
                 Text(
                     text = stringResource(R.string.https_background_approval_settings_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.https_background_approval_settings_summary),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

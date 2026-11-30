@@ -15,5 +15,4 @@
     <string name="https_background_approval_error">Не удалось сохранить изменение. Попробуйте снова.</string>
     <string name="https_background_approval_settings_title">Разрешённые HTTPS-запросы</string>
     <string name="https_background_approval_settings_empty">Разрешённых фоновых запросов нет. Выдать допуск сохранённому HTTPS-запросу можно в деталях проверки.</string>
-    <string name="https_background_approval_settings_summary">Допуски действуют во всех профилях на этом устройстве. Отзыв блокирует новые фоновые попытки для запроса. Уже допущенная операция может завершиться, если сеанс продолжается.</string>
 </resources>

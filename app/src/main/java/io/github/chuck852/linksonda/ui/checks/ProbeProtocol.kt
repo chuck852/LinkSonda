@@ -81,12 +81,16 @@ data class ProbeListItem(
     val isEnabled: Boolean = true,
     val confirmedStatus: ProbeStatus = ProbeStatus.UNKNOWN,
     val evidenceFreshness: ProbeFreshness = ProbeFreshness.MISSING,
+    val measurement: ProbeState = state,
+    val isNetworkControl: Boolean = false,
+    val isBackgroundHttpsApproved: Boolean = false,
 ) {
     init {
         require(groupId.isNotBlank() && groupName.isNotBlank())
         require(config.key == state.context.probe) {
             "ProbeState ${state.context.probe} does not belong to config ${config.key}"
         }
+        require(config.key == measurement.context.probe)
     }
 
     val id: ProbeId get() = config.id
@@ -95,9 +99,9 @@ data class ProbeListItem(
     val protocol: ProbeProtocol get() = config.request.toProtocol()
     val target: String get() = config.request.targetText()
     val status: ProbeStatus get() = state.status
-    val freshness: ProbeFreshness get() = state.freshness
-    val lastCompleted: ProbeResult.Completed? get() = state.lastCompleted
-    val lastSkipped: ProbeResult.Skipped? get() = state.lastSkipped
+    val freshness: ProbeFreshness get() = measurement.freshness
+    val lastCompleted: ProbeResult.Completed? get() = measurement.lastCompleted
+    val lastSkipped: ProbeResult.Skipped? get() = measurement.lastSkipped
 
     /**
      * The skipped slot only describes the latest state when it is newer than the retained completed
