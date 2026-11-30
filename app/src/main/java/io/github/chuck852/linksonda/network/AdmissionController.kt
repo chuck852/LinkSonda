@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.catalog.BuiltInCatalog
 import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.ProbeAdmission
@@ -132,7 +133,8 @@ class AdmissionController(
         target: ProbeExecutionTarget,
         mode: ProbeMode,
         series: AdmissionSeries?,
-    ): ProbeAdmission = ScopedAdmission(this, target, mode, series)
+        stepBudget: AdmissionStepBudget? = null,
+    ): ProbeAdmission = ScopedAdmission(this, target, mode, series, stepBudget)
 
     private suspend fun authorizeAttempt(
         initial: ProbeExecutionTarget,
@@ -141,9 +143,13 @@ class AdmissionController(
         primaryAdmitted: Boolean,
         scopeId: String,
         series: AdmissionSeries?,
+        stepBudget: AdmissionStepBudget?,
         charge: Boolean,
     ): AdmissionDecision {
-        if (mode == ProbeMode.BACKGROUND && attempt.role == ProbeAttemptRole.REDIRECT) {
+        if (attempt.role == ProbeAttemptRole.REDIRECT &&
+            (mode == ProbeMode.BACKGROUND || stepBudget != null ||
+                initial.identity.admissionGroup == BuiltInCatalog.GITHUB_REST_META_GROUP)
+        ) {
             return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
         }
         val identity = resolveIdentity(attempt)
@@ -165,6 +171,7 @@ class AdmissionController(
                         ?: cooldownDenial(identity, snapshot, now)
                         ?: quotaDenial(identity, snapshot, now, scopeId, series, attempt.protocol, attempt.targetKey)
                         ?: seriesDenial(snapshot, series, mode, payloadBytes)
+                        ?: stepDenial(snapshot, scopeId, stepBudget, payloadBytes)
                         ?: ownedResourceDenial(snapshot, series, scopeId, localApproval, payloadBytes)
                     if (denied != null) {
                         AdmissionUpdate(snapshot, denied)
@@ -443,6 +450,23 @@ class AdmissionController(
         }
     }
 
+    private fun stepDenial(
+        snapshot: AdmissionSnapshot,
+        scopeId: String,
+        budget: AdmissionStepBudget?,
+        payloadBytes: Int,
+    ): AdmissionDecision.Denied? {
+        if (budget == null) return null
+        val grants = snapshot.reservations.filter { it.committedAt != null && it.scopeId == scopeId }
+        return if (grants.size >= budget.maxAttempts ||
+            grants.sumOf { it.reservedPayloadBytes.toLong() } + payloadBytes > budget.maxPayloadBytes
+        ) {
+            AdmissionDecision.Denied(SkipReason.BUDGET)
+        } else {
+            null
+        }
+    }
+
     private fun payloadBound(protocol: ProbeProtocol): Int = when (protocol) {
         ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP, ProbeProtocol.DOH, ProbeProtocol.DOT -> MAX_DNS_PAYLOAD_BYTES
         ProbeProtocol.HTTP, ProbeProtocol.HTTPS -> 64 * 1024
@@ -510,6 +534,7 @@ class AdmissionController(
         private val initial: ProbeExecutionTarget,
         private val mode: ProbeMode,
         private val series: AdmissionSeries?,
+        private val stepBudget: AdmissionStepBudget?,
     ) : ProbeAdmission, AdmissionAccounting {
         private val scopeId = UUID.randomUUID().toString()
         @Volatile private var primaryAdmitted = false
@@ -519,7 +544,9 @@ class AdmissionController(
         override suspend fun checkOperation(attempt: ProbeAttempt): AdmissionDecision = decide(attempt, charge = false)
 
         private suspend fun decide(attempt: ProbeAttempt, charge: Boolean): AdmissionDecision {
-            val decision = controller.authorizeAttempt(initial, mode, attempt, primaryAdmitted, scopeId, series, charge)
+            val decision = controller.authorizeAttempt(
+                initial, mode, attempt, primaryAdmitted, scopeId, series, stepBudget, charge,
+            )
             if (decision == AdmissionDecision.Allowed && attempt.role == ProbeAttemptRole.PRIMARY &&
                 attempt.targetKey == initial.targetKey && attempt.protocol == initial.protocol
             ) {

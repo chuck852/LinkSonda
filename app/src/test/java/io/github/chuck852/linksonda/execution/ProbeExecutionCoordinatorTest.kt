@@ -37,6 +37,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +102,35 @@ class ProbeExecutionCoordinatorTest {
         assertEquals(setOf<NetworkSnapshot?>(networkA), results.saved.map { it.second }.toSet())
         assertEquals(emptyMap<ProbeKey, String>(), coordinator.state.value.errors)
         assertEquals(0, provider.captures)
+    }
+
+    @Test
+    fun compositeOwnerRejectsDuplicateAndCheckLevelCancelReleasesItsSlot() = runBlocking {
+        val probe = config("composite")
+        val entered = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        val coordinator = coordinator(FakeGateway { _, _ -> error("Composite uses its captured session gateway") })
+        val owner = async {
+            coordinator.runCompositeStep(defaultProfileId, probe) {
+                entered.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    closed.complete(Unit)
+                }
+            }
+        }
+        withTimeout(1_000) { entered.await() }
+        assertNull(coordinator.runCompositeStep(defaultProfileId, probe) { error("Duplicate ran") })
+        coordinator.cancel(probe.key)
+        try {
+            withTimeout(1_000) { owner.await() }
+            error("Cancel did not reach the active composite check")
+        } catch (_: CancellationException) {
+            assertTrue(closed.isCompleted)
+        }
+        val result = completed(probe, networkA).result
+        assertEquals(result, coordinator.runCompositeStep(defaultProfileId, probe) { result })
     }
 
     @Test
