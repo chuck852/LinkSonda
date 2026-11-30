@@ -18,7 +18,23 @@ data class AdmissionReservation(
     val scopes: Set<String>,
     val createdAt: Instant,
     val committedAt: Instant? = null,
-)
+    val scopeId: String? = null,
+    val seriesId: String? = null,
+    val reservedPayloadBytes: Int = 0,
+) {
+    init { require(reservedPayloadBytes >= 0) }
+}
+
+data class AdmissionTransfer(
+    val recordedAt: Instant,
+    val sentBytes: Long?,
+    val receivedBytes: Long?,
+) {
+    init {
+        require(sentBytes == null || sentBytes >= 0)
+        require(receivedBytes == null || receivedBytes >= 0)
+    }
+}
 
 /**
  * Quota and cooldown state. [attempts] and [reservations] are separate on purpose: an attempt is
@@ -30,6 +46,7 @@ data class AdmissionSnapshot(
     val reservations: List<AdmissionReservation> = emptyList(),
     val cooldowns: Map<String, Instant> = emptyMap(),
     val corrupted: Boolean = false,
+    val transfers: Map<String, AdmissionTransfer> = emptyMap(),
 ) {
     fun grantTimes(scope: String, since: Instant): List<Instant> {
         val actual = attempts[scope].orEmpty().filter { it > since }
@@ -98,7 +115,7 @@ class FileAdmissionStore(private val file: File) : AdmissionStore {
         if (text.isBlank()) return AdmissionSnapshot(corrupted = true)
         return try {
             val data = json.decodeFromString<AdmissionFile>(text)
-            if (data.version != FORMAT_VERSION) {
+            if (data.version !in 1..FORMAT_VERSION) {
                 AdmissionSnapshot(corrupted = true)
             } else {
                 AdmissionSnapshot(
@@ -111,10 +128,20 @@ class FileAdmissionStore(private val file: File) : AdmissionStore {
                             scopes = reservation.scopes.toSet(),
                             createdAt = Instant.ofEpochMilli(reservation.createdAt),
                             committedAt = reservation.committedAt?.let(Instant::ofEpochMilli),
+                            scopeId = reservation.scopeId,
+                            seriesId = reservation.seriesId,
+                            reservedPayloadBytes = reservation.reservedPayloadBytes,
                         )
                     },
                     cooldowns = data.cooldowns.mapValues { (_, until) ->
                         Instant.ofEpochMilli(until)
+                    },
+                    transfers = data.transfers.mapValues { (_, transfer) ->
+                        AdmissionTransfer(
+                            recordedAt = Instant.ofEpochMilli(transfer.recordedAt),
+                            sentBytes = transfer.sentBytes,
+                            receivedBytes = transfer.receivedBytes,
+                        )
                     },
                 )
             }
@@ -135,9 +162,15 @@ class FileAdmissionStore(private val file: File) : AdmissionStore {
                     scopes = reservation.scopes.toList(),
                     createdAt = reservation.createdAt.toEpochMilli(),
                     committedAt = reservation.committedAt?.toEpochMilli(),
+                    scopeId = reservation.scopeId,
+                    seriesId = reservation.seriesId,
+                    reservedPayloadBytes = reservation.reservedPayloadBytes,
                 )
             },
             cooldowns = snapshot.cooldowns.mapValues { (_, until) -> until.toEpochMilli() },
+            transfers = snapshot.transfers.mapValues { (_, transfer) ->
+                TransferFile(transfer.recordedAt.toEpochMilli(), transfer.sentBytes, transfer.receivedBytes)
+            },
         )
         val parent = file.absoluteFile.parentFile
             ?: throw IOException("Admission store has no parent directory: ${file.path}")
@@ -173,6 +206,7 @@ class FileAdmissionStore(private val file: File) : AdmissionStore {
         val attempts: Map<String, List<Long>>,
         val reservations: List<ReservationFile>,
         val cooldowns: Map<String, Long>,
+        val transfers: Map<String, TransferFile> = emptyMap(),
     )
 
     @Serializable
@@ -181,10 +215,20 @@ class FileAdmissionStore(private val file: File) : AdmissionStore {
         val scopes: List<String>,
         val createdAt: Long,
         val committedAt: Long? = null,
+        val scopeId: String? = null,
+        val seriesId: String? = null,
+        val reservedPayloadBytes: Int = 0,
+    )
+
+    @Serializable
+    private data class TransferFile(
+        val recordedAt: Long,
+        val sentBytes: Long? = null,
+        val receivedBytes: Long? = null,
     )
 
     private companion object {
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
         val json = Json {
             encodeDefaults = true
             ignoreUnknownKeys = false

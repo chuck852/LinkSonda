@@ -19,6 +19,7 @@ import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProbeTiming
 import io.github.chuck852.linksonda.domain.SkipReason
+import io.github.chuck852.linksonda.domain.normalizeHost as normalizeEndpointHost
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
@@ -50,8 +51,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -59,6 +62,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Connection
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
@@ -126,23 +130,11 @@ internal class SecureDnsProbeRunner internal constructor(
             endpointKey = questionHost,
             infrastructureKey = resolverHost,
         )
-        val decision = admission.authorize(queryAttempt)
+        val decision = admission.verifyOperation(queryAttempt)
         if (decision is AdmissionDecision.Denied) return skipped(request, decision)
 
         val dnsState = DohDnsState()
         val useCustomDns = !isIpLiteral(resolverHost)
-        if (!useCustomDns) {
-            val transport = admission.authorize(
-                ProbeAttempt(
-                    targetKey = targetKey,
-                    protocol = ProbeProtocol.DOH,
-                    role = ProbeAttemptRole.TRANSPORT,
-                    endpointKey = resolverHost,
-                    infrastructureKey = resolverHost,
-                ),
-            )
-            if (transport is AdmissionDecision.Denied) return skipped(request, transport)
-        }
         val client = dohClient(
             probe = probe,
             targetKey = targetKey,
@@ -153,6 +145,7 @@ internal class SecureDnsProbeRunner internal constructor(
             useCustomDns = useCustomDns,
             startNanos = startNanos,
             timeout = request.config.timeout,
+            caller = currentCoroutineContext().job,
         )
         val callClient = client.newBuilder()
             .callTimeout(remainingMillis(startNanos, request.config.timeout), TimeUnit.MILLISECONDS)
@@ -253,7 +246,7 @@ internal class SecureDnsProbeRunner internal constructor(
         startNanos: Long,
         state: RunState,
     ): ProbeResult {
-        val resolverHost = normalizeHost(probe.resolver.host)
+        val resolverHost = normalizeEndpointHost(probe.resolver.host)
             ?: return completed(request, startNanos, state, ProbeOutcome.Failed(FailureReason.DNS))
         val questionHost = normalizeQuestionHost(probe.question.name)
             ?: return completed(request, startNanos, state, ProbeOutcome.Failed(FailureReason.DNS))
@@ -262,6 +255,18 @@ internal class SecureDnsProbeRunner internal constructor(
         if (familyMismatch(probe.resolver.family, resolverHost)) {
             return completed(request, startNanos, state, ProbeOutcome.Failed(FailureReason.DNS))
         }
+        val targetKey = ProbeTargetKey.dot(probe.resolver, serverName, probe.question.copy(name = questionHost))
+        val query = admission.verifyOperation(
+            ProbeAttempt(
+                targetKey = targetKey,
+                protocol = ProbeProtocol.DOT,
+                role = ProbeAttemptRole.PRIMARY,
+                endpointKey = questionHost,
+                infrastructureKey = resolverHost,
+            ),
+        )
+        if (query is AdmissionDecision.Denied) return skipped(request, query)
+
         val addresses = when {
             isIpLiteral(resolverHost) -> try {
                 listOf(InetAddress.getByName(resolverHost))
@@ -320,11 +325,6 @@ internal class SecureDnsProbeRunner internal constructor(
         }
 
         var last: ProbeOutcome? = null
-        val targetKey = ProbeTargetKey.dot(
-            probe.resolver,
-            serverName,
-            probe.question.copy(name = questionHost),
-        )
         for ((index, address) in addresses.withIndex()) {
             if (localAccess.blocks(resolverHost, address)) {
                 return completed(
@@ -350,16 +350,6 @@ internal class SecureDnsProbeRunner internal constructor(
                 ),
             )
             if (transport is AdmissionDecision.Denied) return skipped(request, transport)
-            val query = admission.authorize(
-                ProbeAttempt(
-                    targetKey = targetKey,
-                    protocol = ProbeProtocol.DOT,
-                    role = ProbeAttemptRole.PRIMARY,
-                    endpointKey = questionHost,
-                    infrastructureKey = resolverHost,
-                ),
-            )
-            if (query is AdmissionDecision.Denied) return skipped(request, query)
             try {
                 val message = answerDot(
                     address = address,
@@ -390,8 +380,10 @@ internal class SecureDnsProbeRunner internal constructor(
         useCustomDns: Boolean,
         startNanos: Long,
         timeout: Duration,
+        caller: Job,
     ): OkHttpClient {
         val builder = baseClient.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
@@ -404,8 +396,9 @@ internal class SecureDnsProbeRunner internal constructor(
                     inetSocketAddress: java.net.InetSocketAddress,
                     proxy: Proxy,
                 ) {
-                    if (!useCustomDns) return
-                    val decision = runBlocking {
+                    if (call.isCanceled()) throw IOException("Canceled DoH connection")
+                    caller.ensureActive()
+                    val decision = runBlocking(caller) {
                         admission.authorize(
                             ProbeAttempt(
                                 targetKey = targetKey,
@@ -420,6 +413,8 @@ internal class SecureDnsProbeRunner internal constructor(
                         if (state.denied == null) state.denied = decision
                         throw AdmissionDeniedException(decision)
                     }
+                    caller.ensureActive()
+                    if (call.isCanceled()) throw IOException("Canceled DoH connection")
                 }
 
                 override fun connectionAcquired(call: Call, connection: Connection) {

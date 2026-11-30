@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.ui.checks
 
+import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
@@ -56,17 +57,22 @@ sealed interface ProbeEditorStatus {
     data object SaveFailed : ProbeEditorStatus
 }
 
-/**
- * UI boundary for the future profile repository and network runner.
- *
- * A null callback means the capability is not connected in this build and the editor must show the
- * action as unavailable. The editor never writes storage or starts a request by itself.
- * Implementations may use [io.github.chuck852.linksonda.domain.ProfileRepository] and
- * [io.github.chuck852.linksonda.domain.ProbeRunner]; the debug harness does exactly that.
- */
+data class ProbeEditorAdmission(
+    val decision: AdmissionDecision,
+    val effectiveInterval: Duration?,
+    val operationQualified: Boolean,
+)
+
+data class ProbeEditorAvailability(
+    val manual: ProbeEditorAdmission,
+    val background: ProbeEditorAdmission,
+)
+
+/** Storage, test execution and read-only request assessment for the draft. */
 data class ProbeEditorActions(
     val onSave: (suspend (ProbeDraft) -> ProbeConfig?)? = null,
     val onTest: (suspend (ProbeConfig) -> ProbeTestOutcome)? = null,
+    val assess: (suspend (ProbeConfig) -> ProbeEditorAvailability)? = null,
 )
 
 /** Hide a completed test when the draft no longer has the tested execution parameters. */

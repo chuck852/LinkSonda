@@ -391,8 +391,8 @@ class SecureDnsProbeRunnerTest {
                 ProbeAttempt(
                     targetKey = "DOT:127.0.0.1:${server.port}/localhost/example.test/1",
                     protocol = ProbeProtocol.DOT,
-                    role = ProbeAttemptRole.TRANSPORT,
-                    endpointKey = "127.0.0.1",
+                    role = ProbeAttemptRole.PRIMARY,
+                    endpointKey = "example.test",
                     infrastructureKey = "127.0.0.1",
                 ),
                 admission.attempts[0],
@@ -401,8 +401,8 @@ class SecureDnsProbeRunnerTest {
                 ProbeAttempt(
                     targetKey = "DOT:127.0.0.1:${server.port}/localhost/example.test/1",
                     protocol = ProbeProtocol.DOT,
-                    role = ProbeAttemptRole.PRIMARY,
-                    endpointKey = "example.test",
+                    role = ProbeAttemptRole.TRANSPORT,
+                    endpointKey = "127.0.0.1",
                     infrastructureKey = "127.0.0.1",
                 ),
                 admission.attempts[1],
@@ -478,6 +478,13 @@ class SecureDnsProbeRunnerTest {
             assertEquals(
                 listOf(
                     ProbeAttempt(
+                        targetKey = "DOT:resolver.test:${server.port}/localhost/example.test/1",
+                        protocol = ProbeProtocol.DOT,
+                        role = ProbeAttemptRole.PRIMARY,
+                        endpointKey = "example.test",
+                        infrastructureKey = "resolver.test",
+                    ),
+                    ProbeAttempt(
                         targetKey = "DNS_SYSTEM:resolver.test",
                         protocol = ProbeProtocol.DNS_SYSTEM,
                         role = ProbeAttemptRole.DNS_BOOTSTRAP,
@@ -489,13 +496,6 @@ class SecureDnsProbeRunnerTest {
                         protocol = ProbeProtocol.DOT,
                         role = ProbeAttemptRole.TRANSPORT,
                         endpointKey = "resolver.test",
-                        infrastructureKey = "resolver.test",
-                    ),
-                    ProbeAttempt(
-                        targetKey = "DOT:resolver.test:${server.port}/localhost/example.test/1",
-                        protocol = ProbeProtocol.DOT,
-                        role = ProbeAttemptRole.PRIMARY,
-                        endpointKey = "example.test",
                         infrastructureKey = "resolver.test",
                     ),
                 ),

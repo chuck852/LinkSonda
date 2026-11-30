@@ -8,6 +8,8 @@ import io.github.chuck852.linksonda.domain.ProfileDefaults
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
+import io.github.chuck852.linksonda.network.AdmissionSeries
+import io.github.chuck852.linksonda.network.AdmissionSeriesKind
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 
 internal data class MonitoringNetwork(val sessionId: String? = null, val knownOffline: Boolean = false)
 
@@ -113,7 +116,9 @@ internal class MonitoringScheduler(
                 addSkipped(progress, 1)
                 continue
             }
-            runCycle(profile, approved, expectedSession, network, interval, startedAt, progress)
+            withContext(AdmissionSeries(AdmissionSeriesKind.PERIODIC)) {
+                runCycle(profile, approved, expectedSession, network, interval, startedAt, progress)
+            }
         }
     }
 

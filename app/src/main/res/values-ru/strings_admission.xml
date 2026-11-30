@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_request_availability">Доступность запроса</string>
+    <string name="editor_admission_checking">Проверка ограничений запроса…</string>
+    <string name="editor_admission_manual">Ручная проверка</string>
+    <string name="editor_admission_background">Периодический мониторинг</string>
+    <string name="editor_admission_allowed">Разрешено</string>
+    <string name="editor_admission_mode_blocked">Для этого режима у запроса нет допуска.</string>
+    <string name="editor_admission_operation_blocked">Цель или параметры выходят за пределы разрешённой операции.</string>
+    <string name="editor_admission_cleartext">Незашифрованный HTTP для этой цели недоступен.</string>
+    <string name="editor_admission_interval">Минимальный интервал между прогонами: %1$d с</string>
+    <string name="editor_admission_next">Следующий допуск: %1$s</string>
+</resources>

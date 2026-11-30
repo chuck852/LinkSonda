@@ -789,6 +789,8 @@ internal fun LinkSondaApp(
                                 onTest = onEditorTest,
                                 onDraftChange = { editorDraft = it },
                                 isProbeDisabled = item?.isEnabled == false,
+                                assess = editorActions.assess,
+                                approvedHttpsKeys = approvedHttpsKeys,
                             )
                         }
                     }

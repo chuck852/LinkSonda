@@ -48,6 +48,8 @@ import io.github.chuck852.linksonda.storage.LinkSondaDatabase
 import io.github.chuck852.linksonda.storage.RoomProfileRepository
 import io.github.chuck852.linksonda.storage.RoomProbeHistoryRepository
 import io.github.chuck852.linksonda.storage.RoomResultRepository
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAdmission
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAvailability
 import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
@@ -130,6 +132,21 @@ class LinkSondaApplication : Application() {
         override fun resolve(attempt: ProbeAttempt) = policyFor(attempt)
     }
     private val endpointResolver = CatalogProbeEndpointResolver(executionCatalog)
+
+    internal suspend fun assessProbe(config: ProbeConfig): ProbeEditorAvailability {
+        suspend fun assess(mode: ProbeMode): ProbeEditorAdmission {
+            val assessment = admissionController.assess(config, mode, endpointResolver)
+            return ProbeEditorAdmission(
+                assessment.decision,
+                assessment.effectiveInterval,
+                assessment.operationQualified,
+            )
+        }
+        return ProbeEditorAvailability(
+            manual = assess(ProbeMode.MANUAL),
+            background = assess(ProbeMode.BACKGROUND),
+        )
+    }
 
     private fun isBackgroundApproved(config: ProbeConfig, approvedKeys: Set<String>): Boolean = runCatching {
         val endpoint = endpointResolver.resolve(config)

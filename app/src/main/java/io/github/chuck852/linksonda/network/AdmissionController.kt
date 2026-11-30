@@ -1,13 +1,16 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.ProbeAdmission
 import io.github.chuck852.linksonda.domain.ProbeAdmissionGate
 import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeAttemptRole
+import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
 import io.github.chuck852.linksonda.domain.ProbeEndpointIdentity
 import io.github.chuck852.linksonda.domain.ProbeEndpointPolicyIndex
+import io.github.chuck852.linksonda.domain.ProbeEndpointResolver
 import io.github.chuck852.linksonda.domain.ProbeExecutionTarget
 import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeProtocol
@@ -29,6 +32,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+internal data class AdmissionAssessment(
+    val decision: AdmissionDecision,
+    val effectiveInterval: Duration? = null,
+    val approval: ProbeEndpointApproval? = null,
+    val operationQualified: Boolean = false,
+)
+
 /**
  * The single app-scoped admission gate. It is keyed only by admission group, endpoint and the
  * global bucket: network, profile or catalog-source changes share one budget and one cooldown set.
@@ -48,6 +58,46 @@ class AdmissionController(
     override suspend fun authorizeExecution(
         target: ProbeExecutionTarget,
         mode: ProbeMode,
+    ): AdmissionDecision = authorizeInSeries(target, mode, series = null)
+
+    internal suspend fun authorizeInSeries(
+        target: ProbeExecutionTarget,
+        mode: ProbeMode,
+        series: AdmissionSeries?,
+    ): AdmissionDecision = inspect(target, mode, series, checkGroup = series != null)
+
+    /** The editor uses the same concrete operation, approval and active ledger as execution. */
+    internal suspend fun assess(
+        config: ProbeConfig,
+        mode: ProbeMode,
+        resolver: ProbeEndpointResolver,
+    ): AdmissionAssessment {
+        val endpoint = try {
+            resolver.resolve(config)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return AdmissionAssessment(AdmissionDecision.Denied(SkipReason.NOT_ALLOWED))
+        }
+        val protocol = config.request.protocol()
+        val identity = endpoint.identity
+        val qualifies = protocol in identity.allowedProtocols && endpoint.targetKey in identity.allowedTargets
+        val decision = if (qualifies) {
+            inspect(ProbeExecutionTarget(identity, protocol, endpoint.targetKey), mode, series = null, checkGroup = true)
+        } else {
+            AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
+        }
+        val interval = effectiveLimits(identity).groupMinimumInterval.takeUnless {
+            identity.admissionGroup == SYSTEM_DNS
+        }
+        return AdmissionAssessment(decision, interval, identity.approval, qualifies)
+    }
+
+    private suspend fun inspect(
+        target: ProbeExecutionTarget,
+        mode: ProbeMode,
+        series: AdmissionSeries?,
+        checkGroup: Boolean,
     ): AdmissionDecision {
         val localApproval = mode == ProbeMode.BACKGROUND && isLocallyApproved(target)
         approvalDenial(target.identity, target.protocol, target.targetKey, mode, localApproval)?.let { return it }
@@ -58,8 +108,12 @@ class AdmissionController(
                 AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
             } else {
                 cooldownDenial(target.identity, snapshot, now)
-                    ?: if (localApproval) quotaDenial(target.identity, snapshot, now, checkGroupInterval = true)
-                    else globalDenial(snapshot, effectiveLimits(target.identity), now)
+                    ?: (if (checkGroup || localApproval) {
+                        quotaDenial(target.identity, snapshot, now, null, series, target.protocol, target.targetKey)
+                    } else {
+                        globalDenial(snapshot, effectiveLimits(target.identity), now)
+                    })
+                    ?: seriesDenial(snapshot, series, mode, payloadBound(target.protocol))
             } ?: AdmissionDecision.Allowed
         } catch (e: CancellationException) {
             throw e
@@ -70,21 +124,28 @@ class AdmissionController(
     }
 
     override fun scoped(target: ProbeExecutionTarget, mode: ProbeMode): ProbeAdmission =
-        ScopedAdmission(this, target, mode)
+        scopedInSeries(target, mode, series = null)
+
+    internal fun scopedInSeries(
+        target: ProbeExecutionTarget,
+        mode: ProbeMode,
+        series: AdmissionSeries?,
+    ): ProbeAdmission = ScopedAdmission(this, target, mode, series)
 
     private suspend fun authorizeAttempt(
         initial: ProbeExecutionTarget,
         mode: ProbeMode,
         attempt: ProbeAttempt,
         primaryAdmitted: Boolean,
-        firstGroupAttempt: (String) -> Boolean,
+        scopeId: String,
+        series: AdmissionSeries?,
+        charge: Boolean,
     ): AdmissionDecision {
         if (mode == ProbeMode.BACKGROUND && attempt.role == ProbeAttemptRole.REDIRECT) {
             return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
         }
         val identity = resolveIdentity(attempt)
             ?: return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
-        val checkGroupInterval = firstGroupAttempt(groupAdmissionScope(identity.admissionGroup))
         val context = currentCoroutineContext()
         return try {
             store.update { snapshot ->
@@ -97,17 +158,22 @@ class AdmissionController(
                     val localApproval = mode == ProbeMode.BACKGROUND &&
                         (attempt.role == ProbeAttemptRole.PRIMARY || primaryAdmitted) &&
                         canUseLocalApproval(initial, attempt, identity) && isLocallyApproved(initial)
+                    val payloadBytes = payloadBound(attempt.protocol)
                     val denied = approvalDenial(identity, attempt.protocol, attempt.targetKey, mode, localApproval)
                         ?: cooldownDenial(identity, snapshot, now)
-                        ?: quotaDenial(identity, snapshot, now, checkGroupInterval)
+                        ?: quotaDenial(identity, snapshot, now, scopeId, series, attempt.protocol, attempt.targetKey)
+                        ?: seriesDenial(snapshot, series, mode, payloadBytes)
+                        ?: ownedResourceDenial(snapshot, series, scopeId, localApproval, payloadBytes)
                     if (denied != null) {
                         AdmissionUpdate(snapshot, denied)
+                    } else if (!charge) {
+                        AdmissionUpdate(snapshot, AdmissionDecision.Allowed)
                     } else {
                         // Never commit a grant for a run that was already cancelled.
                         context.ensureActive()
                         val granted = snapshot
                             .pruned(policy, now)
-                            .withGrant(scopesFor(identity), now, UUID.randomUUID().toString())
+                            .withGrant(scopesFor(identity), now, scopeId, series?.id, payloadBytes)
                         AdmissionUpdate(granted, AdmissionDecision.Allowed)
                     }
                 }
@@ -117,6 +183,26 @@ class AdmissionController(
         } catch (e: Exception) {
             logger.log(Level.WARNING, "Admission store unavailable; denying probe", e)
             AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
+        }
+    }
+
+    private suspend fun recordObservedBytes(scopeId: String, sentBytes: Long?, receivedBytes: Long?) {
+        if (sentBytes == null && receivedBytes == null) return
+        require(sentBytes == null || sentBytes >= 0)
+        require(receivedBytes == null || receivedBytes >= 0)
+        try {
+            store.update { snapshot ->
+                if (scopeId in snapshot.transfers || snapshot.reservations.none { it.scopeId == scopeId }) {
+                    AdmissionUpdate(snapshot, Unit)
+                } else {
+                    val transfer = AdmissionTransfer(clock.instant(), sentBytes, receivedBytes)
+                    AdmissionUpdate(snapshot.copy(transfers = snapshot.transfers + (scopeId to transfer)), Unit)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.log(Level.WARNING, "Failed to persist observed admission bytes", e)
         }
     }
 
@@ -274,7 +360,10 @@ class AdmissionController(
         identity: ProbeEndpointIdentity,
         snapshot: AdmissionSnapshot,
         now: Instant,
-        checkGroupInterval: Boolean,
+        scopeId: String?,
+        series: AdmissionSeries?,
+        protocol: ProbeProtocol,
+        targetKey: String,
     ): AdmissionDecision.Denied? {
         val limits = effectiveLimits(identity)
         val group = groupAdmissionScope(identity.admissionGroup)
@@ -283,10 +372,16 @@ class AdmissionController(
         // system-dns is a shared resolver service, not a probed resource group. Its attempts are
         // still counted against the group/global budgets, but the 300 s resource interval must not
         // throttle the bootstrap of every subsequent hostname probe.
-        if (checkGroupInterval && identity.admissionGroup != SYSTEM_DNS) {
+        if (identity.admissionGroup != SYSTEM_DNS) {
             snapshot.grantTimes(group, windowStart).maxOrNull()?.let { last ->
                 val next = last + limits.groupMinimumInterval
-                if (now < next) return AdmissionDecision.Denied(SkipReason.COOLDOWN, next)
+                if (now < next) {
+                    val latest = snapshot.reservations.lastOrNull { it.committedAt == last && group in it.scopes }
+                    val sameScope = scopeId != null && latest?.scopeId == scopeId
+                    val comparableSeries = series != null && latest?.seriesId == series.id &&
+                        BuiltInCatalogExecutionSource.isPublicDnsOperation(identity, protocol, targetKey)
+                    if (!sameScope && !comparableSeries) return AdmissionDecision.Denied(SkipReason.COOLDOWN, next)
+                }
             }
         }
         if (snapshot.count(group, windowStart) >= limits.groupDailyLimit) {
@@ -302,6 +397,50 @@ class AdmissionController(
             )
         }
         return globalDenial(snapshot, limits, now)
+    }
+
+    private fun seriesDenial(
+        snapshot: AdmissionSnapshot,
+        series: AdmissionSeries?,
+        mode: ProbeMode,
+        payloadBytes: Int,
+    ): AdmissionDecision.Denied? {
+        if (series == null) return null
+        if (!series.permits(mode)) return AdmissionDecision.Denied(SkipReason.NOT_ALLOWED)
+        val grants = snapshot.reservations.filter { it.committedAt != null && it.seriesId == series.id }
+        if (series.expired() || grants.size >= series.kind.maxAttempts ||
+            grants.sumOf(AdmissionReservation::reservedPayloadBytes) + payloadBytes > series.kind.maxPayloadBytes
+        ) {
+            return AdmissionDecision.Denied(SkipReason.BUDGET)
+        }
+        return null
+    }
+
+    private fun ownedResourceDenial(
+        snapshot: AdmissionSnapshot,
+        series: AdmissionSeries?,
+        scopeId: String,
+        localApproval: Boolean,
+        payloadBytes: Int,
+    ): AdmissionDecision.Denied? {
+        // A periodic profile may contain multiple independently approved owned resources.
+        // One local HTTPS approval cannot spend the entire periodic budget on alternate routes.
+        if (series?.kind != AdmissionSeriesKind.PERIODIC || !localApproval) return null
+        val grants = snapshot.reservations.filter { it.committedAt != null && it.scopeId == scopeId }
+        val budget = AdmissionSeriesKind.OWN_RESOURCE
+        return if (grants.size >= budget.maxAttempts ||
+            grants.sumOf(AdmissionReservation::reservedPayloadBytes) + payloadBytes > budget.maxPayloadBytes
+        ) {
+            AdmissionDecision.Denied(SkipReason.BUDGET)
+        } else {
+            null
+        }
+    }
+
+    private fun payloadBound(protocol: ProbeProtocol): Int = when (protocol) {
+        ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP, ProbeProtocol.DOH, ProbeProtocol.DOT -> MAX_DNS_PAYLOAD_BYTES
+        ProbeProtocol.HTTP, ProbeProtocol.HTTPS -> 64 * 1024
+        else -> 0
     }
 
     private fun globalDenial(
@@ -364,30 +503,27 @@ class AdmissionController(
         private val controller: AdmissionController,
         private val initial: ProbeExecutionTarget,
         private val mode: ProbeMode,
-    ) : ProbeAdmission {
-        /** Atomically records the first attempt of each group claimed by this run. */
-        private val claimedGroups = ConcurrentHashMap.newKeySet<String>()
+        private val series: AdmissionSeries?,
+    ) : ProbeAdmission, AdmissionAccounting {
+        private val scopeId = UUID.randomUUID().toString()
         @Volatile private var primaryAdmitted = false
 
-        override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision {
-            var claim: String? = null
-            val decision = controller.authorizeAttempt(initial, mode, attempt, primaryAdmitted) { group ->
-                if (claimedGroups.add(group)) {
-                    claim = group
-                    true
-                } else {
-                    false
-                }
-            }
-            if (decision is AdmissionDecision.Denied) {
-                claim?.let(claimedGroups::remove)
-            } else if (attempt.role == ProbeAttemptRole.PRIMARY &&
+        override suspend fun authorize(attempt: ProbeAttempt): AdmissionDecision = decide(attempt, charge = true)
+
+        override suspend fun checkOperation(attempt: ProbeAttempt): AdmissionDecision = decide(attempt, charge = false)
+
+        private suspend fun decide(attempt: ProbeAttempt, charge: Boolean): AdmissionDecision {
+            val decision = controller.authorizeAttempt(initial, mode, attempt, primaryAdmitted, scopeId, series, charge)
+            if (decision == AdmissionDecision.Allowed && attempt.role == ProbeAttemptRole.PRIMARY &&
                 attempt.targetKey == initial.targetKey && attempt.protocol == initial.protocol
             ) {
                 primaryAdmitted = true
             }
             return decision
         }
+
+        override suspend fun recordObservedBytes(sentBytes: Long?, receivedBytes: Long?) =
+            controller.recordObservedBytes(scopeId, sentBytes, receivedBytes)
 
         override suspend fun reportRestriction(
             attempt: ProbeAttempt,
@@ -408,7 +544,9 @@ class AdmissionController(
 private fun AdmissionSnapshot.withGrant(
     scopes: List<String>,
     now: Instant,
-    reservationId: String,
+    scopeId: String,
+    seriesId: String?,
+    reservedPayloadBytes: Int,
 ): AdmissionSnapshot {
     // Charge the attempt and commit its reservation in the same snapshot, so one atomic write
     // cannot leave a reusable preliminary grant or an attempt without its audit record.
@@ -419,10 +557,13 @@ private fun AdmissionSnapshot.withGrant(
     return copy(
         attempts = updatedAttempts,
         reservations = reservations + AdmissionReservation(
-            id = reservationId,
+            id = UUID.randomUUID().toString(),
             scopes = scopes.toSet(),
             createdAt = now,
             committedAt = now,
+            scopeId = scopeId,
+            seriesId = seriesId,
+            reservedPayloadBytes = reservedPayloadBytes,
         ),
     )
 }
@@ -443,6 +584,7 @@ internal fun AdmissionSnapshot.pruned(policy: AdmissionPolicy, now: Instant): Ad
             }
         },
         cooldowns = cooldowns.filterValues { it > now },
+        transfers = transfers.filterValues { it.recordedAt > cutoff },
     )
 }
 

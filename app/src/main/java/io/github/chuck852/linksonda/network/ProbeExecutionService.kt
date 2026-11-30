@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ProbeNetworkSession(
     val snapshot: NetworkSnapshot,
@@ -81,14 +82,24 @@ internal class ProbeExecutionService(
             return skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId)
         }
         try {
-            val decision = gate.authorizeExecution(target, mode)
+            val series = currentCoroutineContext()[AdmissionSeries] ?: AdmissionSeries(
+                if (mode == ProbeMode.MANUAL) AdmissionSeriesKind.REFINEMENT else AdmissionSeriesKind.PERIODIC,
+            )
+            val decision = gate.authorizeExecution(target, mode, series)
             if (decision is AdmissionDecision.Denied) {
                 return skipped(config, network, decision.reason, decision.nextAllowedAt, session.statusId)
             }
-            val result = runner.run(
-                ProbeRunRequest(config, network, mode),
-                gate.scoped(target, mode),
-            )
+            val admission = gate.scoped(target, mode, series)
+            val request = ProbeRunRequest(config, network, mode).apply {
+                networkSessionId = session.statusId
+            }
+            val remaining = series.remaining()
+            val result = if (remaining < config.timeout) {
+                withTimeoutOrNull(remaining.inWholeMilliseconds) { runner.run(request, admission) }
+                    ?: return skipped(config, network, SkipReason.BUDGET, sessionId = session.statusId)
+            } else {
+                runner.run(request, admission)
+            }
             currentCoroutineContext().ensureActive()
             if (result.context.probe != config.key) {
                 throw ProbeContractViolation(

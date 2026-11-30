@@ -66,13 +66,57 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
             -> infrastructure ?: endpoint
             else -> endpoint
         } ?: return null
-        hostPolicies[host]?.let { return it }
+        hostPolicies[host]?.let { identity ->
+            return if (isPublicDnsOperation(identity, attempt.protocol, attempt.targetKey)) {
+                identity.copy(allowedTargets = identity.allowedTargets + attempt.targetKey)
+            } else {
+                identity
+            }
+        }
         // A catalog target or alias with no matching policy entry is a consistency failure,
         // never a user-owned manual endpoint. Throwing keeps the controller fail-closed.
         check(host !in knownAliasHosts && attempt.targetKey !in catalogTargetKeys) {
             "Catalog host $host has no policy entry for ${attempt.targetKey}"
         }
         return userIdentity(host, attempt)
+    }
+
+    /** The DNS question is editable only at the qualified destination, port, URL and TLS name. */
+    internal fun isPublicDnsOperation(
+        identity: ProbeEndpointIdentity,
+        protocol: ProbeProtocol,
+        targetKey: String,
+    ): Boolean {
+        if (identity.approval != ProbeEndpointApproval.MANUAL_ONLY) return false
+        val recordType = targetKey.substringAfterLast('/', "")
+        val name = targetKey.substringBeforeLast('/').substringAfterLast('/', "")
+        if (recordType !in setOf("1", "28") || !isOrdinaryDnsName(name)) return false
+        val destination = targetKey.substringBeforeLast('/').substringBeforeLast('/')
+        return publicDnsDestinations.any { contract ->
+            contract.group == identity.admissionGroup && contract.host == identity.endpointKey &&
+                contract.protocol == protocol && contract.destination == destination
+        }
+    }
+
+    private val publicDnsDestinations: List<PublicDnsDestination> by lazy {
+        buildList {
+            BuiltInCatalog.exposedTargets.forEach { target ->
+                val request = requireNotNull(target.config).request
+                val host = requireNotNull(normalizeHost(catalogTargetHost(target.address)))
+                val protocol = ProbeProtocol.valueOf(target.protocol)
+                if (protocol !in setOf(ProbeProtocol.DNS_UDP, ProbeProtocol.DNS_TCP, ProbeProtocol.DOH, ProbeProtocol.DOT)) {
+                    return@forEach
+                }
+                fun addDestination(protocol: ProbeProtocol, key: String) {
+                    val destination = key.substringBeforeLast('/').substringBeforeLast('/')
+                    add(PublicDnsDestination(target.admissionGroup, host, protocol, destination))
+                }
+                addDestination(protocol, target.targetKey)
+                if (request is ProbeRequest.DirectDns && request.transport == DnsTransport.UDP) {
+                    addDestination(ProbeProtocol.DNS_TCP, probeTargetKey(request.copy(transport = DnsTransport.TCP)))
+                }
+            }
+        }
     }
 
     private fun buildHostPolicies(): Map<String, ProbeEndpointIdentity> {
@@ -122,6 +166,26 @@ object BuiltInCatalogExecutionSource : CatalogExecutionSource {
         return policies.toMap()
     }
 }
+
+private data class PublicDnsDestination(
+    val group: String,
+    val host: String,
+    val protocol: ProbeProtocol,
+    val destination: String,
+)
+
+private fun isOrdinaryDnsName(name: String): Boolean {
+    if (name.length !in 3..253 || normalizeHost(name) != name) return false
+    val labels = name.split('.')
+    val suffix = labels.last()
+    return labels.size > 1 && suffix.any { it in 'a'..'z' } && suffix !in localDnsSuffixes &&
+        labels.all { label ->
+            label.length in 1..63 && !label.startsWith('-') && !label.endsWith('-') &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        }
+}
+
+private val localDnsSuffixes = setOf("localhost", "local", "internal", "home", "lan", "arpa", "test", "invalid", "onion", "example")
 
 private fun catalogTargetHost(address: String): String =
     if (address.startsWith("http://") || address.startsWith("https://")) {

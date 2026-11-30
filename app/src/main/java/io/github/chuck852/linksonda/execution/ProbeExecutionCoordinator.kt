@@ -13,6 +13,8 @@ import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.ResultRepository
+import io.github.chuck852.linksonda.network.AdmissionSeries
+import io.github.chuck852.linksonda.network.AdmissionSeriesKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -94,7 +96,10 @@ class ProbeExecutionCoordinator(
         val keys = checks.map { it.key }
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         val cancellation = CancellationRequest()
-        val batch = scope.launch(start = CoroutineStart.LAZY) {
+        val series = AdmissionSeries(
+            if (mode == ProbeMode.MANUAL) AdmissionSeriesKind.MANUAL_RUN else AdmissionSeriesKind.PERIODIC,
+        )
+        val batch = scope.launch(series, start = CoroutineStart.LAZY) {
             checks.mapNotNull { config ->
                 start(this, profile.id, config, mode, semaphore, joinExisting = true, batchCancellation = cancellation)
             }.joinAll()
