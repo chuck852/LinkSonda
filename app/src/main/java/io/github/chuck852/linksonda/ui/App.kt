@@ -551,7 +551,21 @@ internal fun LinkSondaApp(
                         val updated = targetProfile.addOrReplaceProbe(
                             draft.config, draft.groupName, networkControl = draft.networkControl,
                         )
-                        if (profileSaver(updated)) draft.config else null
+                        if (!profileSaver(updated)) {
+                            null
+                        } else {
+                            // The profile editor and copy action must see the committed role
+                            // before they can write another snapshot of the profile.
+                            val committed = snapshotFlow {
+                                latestProfiles.firstOrNull { it.id == targetProfile.id }
+                            }.first { current ->
+                                current == null || (
+                                    current.preset.probes.any { it == draft.config } &&
+                                        (draft.config.id in current.networkControlProbeIds) == draft.networkControl
+                                    )
+                            }
+                            committed?.preset?.probes?.firstOrNull { it.key == draft.config.key }
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
