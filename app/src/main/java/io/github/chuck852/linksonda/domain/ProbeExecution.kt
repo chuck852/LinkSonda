@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 data class ProbeExecutionOutcome(
     val result: ProbeResult,
     val network: NetworkSnapshot?,
+    val networkSessionId: String? = null,
 ) {
     val key: ProbeKey get() = result.context.probe
 
@@ -18,6 +19,7 @@ data class ProbeExecutionOutcome(
         require(network == null || network.id == contextNetwork) {
             "Result and network snapshot must describe the same network"
         }
+        require(networkSessionId == null || network != null)
         if (result is ProbeResult.Skipped && network == null) {
             require(result.reason == SkipReason.UNSUPPORTED || result.reason == SkipReason.NO_NETWORK) {
                 "Only pre-network skips may omit the snapshot"

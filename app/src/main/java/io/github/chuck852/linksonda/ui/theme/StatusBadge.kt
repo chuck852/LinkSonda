@@ -111,10 +111,11 @@ fun AggregateStatusBadge(
 fun ProbeStatusBadge(
     status: ProbeStatus,
     modifier: Modifier = Modifier,
+    @StringRes label: Int? = null,
 ) {
     val visual = status.visual()
     StatusBadge(
-        label = stringResource(visual.label),
+        label = stringResource(label ?: visual.label),
         tone = visual.tone,
         icon = visual.icon,
         modifier = modifier,

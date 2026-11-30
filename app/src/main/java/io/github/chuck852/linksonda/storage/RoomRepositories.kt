@@ -11,6 +11,7 @@ import io.github.chuck852.linksonda.domain.NotificationSettings
 import io.github.chuck852.linksonda.domain.Preset
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
+import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeGroup
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
@@ -20,8 +21,10 @@ import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.ProfileRepository
 import io.github.chuck852.linksonda.domain.ResultRepository
 import java.time.Clock
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 class StaleProbeRevisionException(probeId: ProbeId, revision: ProbeRevision) :
@@ -29,6 +32,11 @@ class StaleProbeRevisionException(probeId: ProbeId, revision: ProbeRevision) :
 
 class ConflictingProbeRevisionException(probeId: ProbeId, revision: ProbeRevision) :
     IllegalStateException("Probe ${probeId.value} revision ${revision.value} has different execution parameters")
+
+internal data class StoredProfile(
+    val definition: MonitoringProfile,
+    val statusEpochs: Map<ProbeKey, String>,
+)
 
 class RoomProfileRepository(
     private val database: LinkSondaDatabase,
@@ -38,23 +46,34 @@ class RoomProfileRepository(
     private val configDao = database.probeConfigDao()
 
     override fun observeProfiles(): Flow<List<MonitoringProfile>> =
+        observeStoredProfiles().map { profiles -> profiles.map { it.definition } }
+
+    internal fun observeStoredProfiles(): Flow<List<StoredProfile>> =
         database.invalidationTracker.createFlow("profiles", "profile_probes").map {
             database.withTransaction {
                 profileDao.getProfiles().map { profile -> loadProfile(profile) }
             }
-        }
+        }.distinctUntilChanged()
 
     suspend fun probeEnabled(profileId: ProfileId, probeId: ProbeId): Boolean? =
         profileDao.probeEnabled(profileId.value, probeId.value)
 
     suspend fun setProbeEnabled(profileId: ProfileId, probeId: ProbeId, enabled: Boolean): Boolean =
-        profileDao.setProbeEnabled(profileId.value, probeId.value, enabled) > 0
+        database.withTransaction {
+            val updated = profileDao.setProbeEnabled(profileId.value, probeId.value, enabled, UUID.randomUUID().toString())
+            database.probeStatusDao().deleteInvalid(profileId.value)
+            updated > 0
+        }
 
     override suspend fun saveProfile(profile: MonitoringProfile) {
         database.withTransaction {
             profile.preset.probes.forEach { saveConfig(it) }
             // A dedicated toggle can commit before a profile edit made from an older snapshot.
             val existing = profileDao.probes(profile.id.value).associateBy { it.probeId }
+            val old = profileDao.find(profile.id.value)
+            val samePolicy = old?.intervalMillis == profile.schedule.interval.inWholeMilliseconds &&
+                old.consecutiveFailures == profile.thresholds.consecutiveFailures &&
+                old.consecutiveSuccesses == profile.thresholds.consecutiveSuccesses
             profileDao.deleteGroupMembers(profile.id.value)
             profileDao.deleteGroups(profile.id.value)
             profileDao.deleteProbes(profile.id.value)
@@ -67,6 +86,9 @@ class RoomProfileRepository(
                         revision = config.revision.value,
                         position = position,
                         enabled = existing[config.id.value]?.enabled ?: (config.id !in profile.disabledProbeIds),
+                        statusEpoch = existing[config.id.value]
+                            ?.takeIf { samePolicy && it.revision == config.revision.value }?.statusEpoch
+                            ?: UUID.randomUUID().toString(),
                     )
                 },
             )
@@ -82,6 +104,7 @@ class RoomProfileRepository(
                     },
                 )
             }
+            database.probeStatusDao().deleteInvalid(profile.id.value)
         }
     }
 
@@ -91,6 +114,7 @@ class RoomProfileRepository(
             profileDao.deleteGroups(profileId.value)
             profileDao.deleteProbes(profileId.value)
             profileDao.deleteProfile(profileId.value)
+            database.probeStatusDao().deleteInvalid(profileId.value)
         }
     }
 
@@ -115,7 +139,7 @@ class RoomProfileRepository(
         }
     }
 
-    private suspend fun loadProfile(entity: ProfileEntity): MonitoringProfile {
+    private suspend fun loadProfile(entity: ProfileEntity): StoredProfile {
         val links = profileDao.probes(entity.profileId)
         val probes = links.map { link ->
             val config = checkNotNull(configDao.find(link.probeId, link.revision)) {
@@ -131,7 +155,7 @@ class RoomProfileRepository(
                     .toSet(),
             )
         }
-        return MonitoringProfile(
+        val definition = MonitoringProfile(
             id = ProfileId(entity.profileId),
             name = entity.name,
             preset = Preset(entity.presetId, entity.presetName, probes),
@@ -149,6 +173,10 @@ class RoomProfileRepository(
                 repeatInterval = entity.repeatIntervalMillis?.milliseconds,
             ),
             disabledProbeIds = links.filterNot { it.enabled }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
+        )
+        return StoredProfile(
+            definition,
+            links.associate { ProbeKey(ProbeId(it.probeId), ProbeRevision(it.revision)) to it.statusEpoch },
         )
     }
 
@@ -199,7 +227,43 @@ class RoomResultRepository(
     override fun observeIncidents(profileId: ProfileId, networkId: NetworkId): Flow<List<Incident>> =
         incidentDao.observe(profileId.value, networkId.value).map { rows -> rows.map { it.incident } }
 
-    override suspend fun saveResult(result: ProbeResult, network: NetworkSnapshot?) {
+    internal suspend fun statusRun(profileId: ProfileId, key: ProbeKey): ProbeStatusRun? =
+        database.withTransaction {
+            val profile = database.profileDao().find(profileId.value) ?: return@withTransaction null
+            val link = database.profileDao().probe(profileId.value, key.id.value)
+                ?.takeIf { it.enabled && it.revision == key.revision.value } ?: return@withTransaction null
+            ProbeStatusRun(
+                profileId, key, link.statusEpoch,
+                AlertThresholds(profile.consecutiveFailures, profile.consecutiveSuccesses),
+                profile.intervalMillis.milliseconds * 2,
+            )
+        }
+
+    internal fun observeStatus(profileId: ProfileId, sessionId: String, networkId: NetworkId): Flow<ProfileStatusHistory> =
+        database.probeStatusDao().observe(profileId.value, sessionId, networkId.value).map { rows ->
+            val restored = rows.associate { row ->
+                val reduction = row.restore()
+                reduction.state.context.probe to (reduction to row.checkpoint.epoch)
+            }
+            ProfileStatusHistory(
+                profileId, sessionId, networkId, restored.mapValues { it.value.first }, restored.mapValues { it.value.second },
+            )
+        }
+
+    override suspend fun saveResult(result: ProbeResult, network: NetworkSnapshot?) =
+        saveObservation(result, network, null, null)
+
+    internal suspend fun saveRun(outcome: ProbeExecutionOutcome, run: ProbeStatusRun, activeSession: () -> String?) =
+        saveObservation(outcome.result, outcome.network, run, outcome.networkSessionId?.let { sessionId ->
+            { sessionId.takeIf { it == activeSession() } }
+        })
+
+    private suspend fun saveObservation(
+        result: ProbeResult,
+        network: NetworkSnapshot?,
+        run: ProbeStatusRun?,
+        activeSession: (() -> String?)?,
+    ) {
         val contextNetwork = result.context.networkId
         val snapshot = if (contextNetwork == null) {
             require(network == null) { "A result without a network must not carry a network snapshot" }
@@ -212,7 +276,7 @@ class RoomResultRepository(
 
         database.withTransaction {
             snapshot?.let { networkDao.upsert(it.toEntity()) }
-            resultDao.insert(
+            val id = resultDao.insert(
                 ProbeResultEntity(
                     probeId = result.context.probe.id.value,
                     revision = result.context.probe.revision.value,
@@ -221,6 +285,15 @@ class RoomResultRepository(
                     result = result,
                 ),
             )
+            val sessionId = activeSession?.invoke()
+            if (run != null && sessionId != null && contextNetwork != null && result.context.probe == run.key) {
+                val link = database.profileDao().probe(run.profileId.value, run.key.id.value)
+                if (link?.enabled == true && link.revision == run.key.revision.value && link.statusEpoch == run.epoch) {
+                    val statusDao = database.probeStatusDao()
+                    val previous = statusDao.find(run.profileId.value, run.key.id.value)
+                    statusDao.save(foldProbeStatusRow(previous, run, sessionId, id, result))
+                }
+            }
         }
     }
 

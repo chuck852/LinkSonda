@@ -249,7 +249,7 @@ class RoomStorageTest {
             }
 
             fun openMigrated() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, databaseName)
-                .addMigrations(LinkSondaDatabase.MIGRATION_1_2)
+                .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3)
                 .build()
 
             val migrated = openMigrated()

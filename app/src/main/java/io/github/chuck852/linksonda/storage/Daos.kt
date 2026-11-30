@@ -35,8 +35,14 @@ interface ProfileDao {
     @Query("SELECT enabled FROM profile_probes WHERE profile_id = :profileId AND probe_id = :probeId")
     suspend fun probeEnabled(profileId: String, probeId: String): Boolean?
 
-    @Query("UPDATE profile_probes SET enabled = :enabled WHERE profile_id = :profileId AND probe_id = :probeId")
-    suspend fun setProbeEnabled(profileId: String, probeId: String, enabled: Boolean): Int
+    @Query("SELECT * FROM profile_probes WHERE profile_id = :profileId AND probe_id = :probeId")
+    suspend fun probe(profileId: String, probeId: String): ProfileProbeEntity?
+
+    @Query(
+        "UPDATE profile_probes SET status_epoch = CASE WHEN enabled != :enabled THEN :epoch ELSE status_epoch END, " +
+            "enabled = :enabled WHERE profile_id = :profileId AND probe_id = :probeId",
+    )
+    suspend fun setProbeEnabled(profileId: String, probeId: String, enabled: Boolean, epoch: String): Int
 
     @Query("SELECT * FROM probe_groups WHERE profile_id = :profileId ORDER BY position")
     suspend fun groups(profileId: String): List<ProbeGroupEntity>
@@ -96,7 +102,7 @@ interface NetworkSnapshotDao {
 interface ProbeResultDao {
     @Query(
         "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
-            "AND network_id IS :networkId ORDER BY recorded_at DESC",
+            "AND network_id IS :networkId ORDER BY recorded_at DESC, id DESC",
     )
     fun observe(
         probeId: String,
@@ -106,7 +112,7 @@ interface ProbeResultDao {
 
     @Query(
         "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
-            "AND network_id IS :networkId ORDER BY recorded_at DESC LIMIT :limit",
+            "AND network_id IS :networkId ORDER BY recorded_at DESC, id DESC LIMIT :limit",
     )
     fun observeLimited(
         probeId: String,
@@ -118,7 +124,7 @@ interface ProbeResultDao {
     @Query(
         "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
             "AND network_id IS :networkId AND result LIKE '%\"type\":\"completed\"%' " +
-            "ORDER BY recorded_at DESC LIMIT 1",
+            "ORDER BY recorded_at DESC, id DESC LIMIT 1",
     )
     fun observeLatestCompleted(
         probeId: String,
@@ -129,7 +135,7 @@ interface ProbeResultDao {
     @Query(
         "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
             "AND network_id IS :networkId AND result LIKE '%\"type\":\"skipped\"%' " +
-            "ORDER BY recorded_at DESC LIMIT 1",
+            "ORDER BY recorded_at DESC, id DESC LIMIT 1",
     )
     fun observeLatestSkipped(
         probeId: String,
@@ -142,7 +148,7 @@ interface ProbeResultDao {
             "AND network_id IS NULL AND result LIKE '%\"type\":\"skipped\"%' " +
             "AND (result LIKE '%\"reason\":\"UNSUPPORTED\"%' " +
             "OR result LIKE '%\"reason\":\"NO_NETWORK\"%') " +
-            "ORDER BY recorded_at DESC LIMIT 1",
+            "ORDER BY recorded_at DESC, id DESC LIMIT 1",
     )
     fun observeLatestNetworklessSkip(
         probeId: String,

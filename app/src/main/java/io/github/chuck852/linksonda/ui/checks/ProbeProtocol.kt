@@ -79,6 +79,8 @@ data class ProbeListItem(
     val groupId: String,
     val groupName: String,
     val isEnabled: Boolean = true,
+    val confirmedStatus: ProbeStatus = ProbeStatus.UNKNOWN,
+    val evidenceFreshness: ProbeFreshness = ProbeFreshness.MISSING,
 ) {
     init {
         require(groupId.isNotBlank() && groupName.isNotBlank())
@@ -108,7 +110,3 @@ data class ProbeListItem(
             return skipped.takeIf { it.recordedAt.isAfter(completed.recordedAt) }
         }
 }
-
-/** Expired results stay in the history but do not contribute to the current profile summary. */
-internal fun ProbeState.currentResultStatus(): ProbeStatus =
-    if (freshness == ProbeFreshness.FRESH) status else ProbeStatus.UNKNOWN

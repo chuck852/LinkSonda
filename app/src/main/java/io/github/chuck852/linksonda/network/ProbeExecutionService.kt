@@ -26,6 +26,7 @@ import kotlinx.coroutines.ensureActive
 
 internal data class ProbeNetworkSession(
     val snapshot: NetworkSnapshot,
+    val statusId: String? = null,
     val isCurrent: () -> Boolean,
 )
 
@@ -54,7 +55,7 @@ internal class ProbeExecutionService(
             ?: return skipped(config, network = null, SkipReason.NO_NETWORK)
         val network = session.snapshot
         if (config.request.isBlockedByLocalAccess()) {
-            return skipped(config, network, SkipReason.PERMISSION_DENIED)
+            return skipped(config, network, SkipReason.PERMISSION_DENIED, sessionId = session.statusId)
         }
         val target = try {
             val endpoint = resolver.resolve(config)
@@ -62,16 +63,16 @@ internal class ProbeExecutionService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return skipped(config, network, SkipReason.NOT_ALLOWED)
+            return skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId)
         }
 
         if (!inFlight.add(target.targetKey)) {
-            return skipped(config, network, SkipReason.NOT_ALLOWED)
+            return skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId)
         }
         try {
             val decision = gate.authorizeExecution(target, mode)
             if (decision is AdmissionDecision.Denied) {
-                return skipped(config, network, decision.reason, decision.nextAllowedAt)
+                return skipped(config, network, decision.reason, decision.nextAllowedAt, session.statusId)
             }
             val result = runner.run(
                 ProbeRunRequest(config, network, mode),
@@ -95,7 +96,7 @@ internal class ProbeExecutionService(
             } else {
                 result
             }
-            return ProbeExecutionOutcome(verifiedResult, network)
+            return ProbeExecutionOutcome(verifiedResult, network, session.statusId)
         } finally {
             inFlight.remove(target.targetKey)
         }
@@ -117,6 +118,7 @@ internal class ProbeExecutionService(
         network: NetworkSnapshot?,
         reason: SkipReason,
         nextAllowedAt: Instant? = null,
+        sessionId: String? = null,
     ): ProbeExecutionOutcome = ProbeExecutionOutcome(
         result = ProbeResult.Skipped(
             context = ProbeContext(config.key, network?.id),
@@ -125,5 +127,6 @@ internal class ProbeExecutionService(
             nextAllowedAt = nextAllowedAt,
         ),
         network = network,
+        networkSessionId = sessionId,
     )
 }

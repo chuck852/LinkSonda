@@ -65,6 +65,7 @@ data class ProfileProbeEntity(
     val revision: Long,
     val position: Int,
     @ColumnInfo(defaultValue = "1") val enabled: Boolean,
+    @ColumnInfo(name = "status_epoch", defaultValue = "''") val statusEpoch: String = "",
 )
 
 @Entity(

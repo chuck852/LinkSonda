@@ -33,7 +33,7 @@ import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
-import io.github.chuck852.linksonda.ui.checks.DisabledProbeBadge
+import io.github.chuck852.linksonda.ui.checks.CheckStatusBadges
 import io.github.chuck852.linksonda.ui.checks.FreshnessBadge
 import io.github.chuck852.linksonda.ui.checks.OutcomeBadge
 import io.github.chuck852.linksonda.ui.checks.ProbeActions
@@ -46,7 +46,6 @@ import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.ProbeLifecycleBadge
-import io.github.chuck852.linksonda.ui.theme.ProbeStatusBadge
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -110,13 +109,8 @@ private fun HeaderCard(item: ProbeListItem, isDemo: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
-                if (!item.isEnabled) {
-                    DisabledProbeBadge()
-                }
-                if (isDemo) {
-                    ProbeStatusBadge(status = item.status)
-                }
-                FreshnessBadge(freshness = item.freshness)
+                CheckStatusBadges(item, isDemo)
+                FreshnessBadge(freshness = item.freshness, describeResult = !isDemo)
                 OutcomeBadge(item = item, showMatchedAndFailed = !isDemo)
                 if (item.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
                     ProbeLifecycleBadge(lifecycle = item.state.lifecycle)

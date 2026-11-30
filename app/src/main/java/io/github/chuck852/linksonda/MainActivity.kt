@@ -100,12 +100,19 @@ class MainActivity : ComponentActivity() {
         val application = application as LinkSondaApplication
         setContent {
             val settings by settingsStore.settings.collectAsState()
-            val profiles by application.profileRepository.observeProfiles()
-                .collectAsState(initial = emptyList())
+            val storedProfiles by application.profiles.collectAsState()
+            val profiles = remember(storedProfiles) { storedProfiles.map { it.definition } }
             val updaterState by application.updater.state.collectAsState()
             val executionState by executionViewModel.state.collectAsState()
-            val activeProfile = remember(profiles, settings.selectedProfileId) {
-                profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+            val statusNetwork by application.statusNetwork.collectAsState()
+            val profileStatus by application.profileStatus.collectAsState()
+            val activeStoredProfile = remember(storedProfiles, settings.selectedProfileId) {
+                storedProfiles.firstOrNull { it.definition.id.value == settings.selectedProfileId }
+            }
+            val activeProfile = activeStoredProfile?.definition
+            val currentStatus = remember(profileStatus, activeStoredProfile, statusNetwork) {
+                profileStatus?.takeIf { it.sessionId == statusNetwork?.id }
+                    ?.let { status -> activeStoredProfile?.let(status::forProfile) }
             }
             val executionHistory by produceState(
                 initialValue = emptyMap<ProbeKey, ProbeHistoryState>(),
@@ -167,6 +174,7 @@ class MainActivity : ComponentActivity() {
                 profiles = profiles,
                 executionState = executionState,
                 executionHistory = executionHistory,
+                profileStatus = currentStatus,
                 recentHistory = recentHistory,
                 executionActions = executionActions,
                 onSetProbeEnabled = application.profileRepository::setProbeEnabled,

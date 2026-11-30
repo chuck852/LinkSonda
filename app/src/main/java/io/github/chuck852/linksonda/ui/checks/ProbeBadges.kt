@@ -11,6 +11,8 @@ import androidx.compose.ui.res.stringResource
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeStatus
+import io.github.chuck852.linksonda.ui.theme.ProbeStatusBadge
 import io.github.chuck852.linksonda.ui.theme.StatusBadge
 import io.github.chuck852.linksonda.ui.theme.StatusTone
 
@@ -24,10 +26,30 @@ internal fun DisabledProbeBadge() {
 }
 
 @Composable
-fun FreshnessBadge(freshness: ProbeFreshness, modifier: Modifier = Modifier) {
+internal fun CheckStatusBadges(item: ProbeListItem, isDemo: Boolean) {
+    if (!item.isEnabled) {
+        DisabledProbeBadge()
+        return
+    }
+    ProbeStatusBadge(item.status)
+    if (!isDemo && item.status == ProbeStatus.PENDING && item.confirmedStatus == ProbeStatus.UP) {
+        ProbeStatusBadge(ProbeStatus.UP, label = R.string.status_confirmed_up)
+    }
+}
+
+@Composable
+fun FreshnessBadge(freshness: ProbeFreshness, modifier: Modifier = Modifier, describeResult: Boolean = false) {
     val (label, tone, icon) = when (freshness) {
-        ProbeFreshness.FRESH -> Triple(R.string.freshness_fresh, StatusTone.POSITIVE, Icons.Rounded.CheckCircle)
-        ProbeFreshness.STALE -> Triple(R.string.freshness_stale, StatusTone.WARNING, Icons.Rounded.Warning)
+        ProbeFreshness.FRESH -> Triple(
+            if (describeResult) R.string.last_result_fresh else R.string.freshness_fresh,
+            StatusTone.POSITIVE,
+            Icons.Rounded.CheckCircle,
+        )
+        ProbeFreshness.STALE -> Triple(
+            if (describeResult) R.string.last_result_stale else R.string.freshness_stale,
+            StatusTone.WARNING,
+            Icons.Rounded.Warning,
+        )
         ProbeFreshness.MISSING -> Triple(R.string.freshness_missing, StatusTone.NEUTRAL, Icons.Rounded.Info)
     }
     StatusBadge(

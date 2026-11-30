@@ -36,9 +36,8 @@ object ThemeMotion {
 /**
  * Applies the LinkSonda design system.
  *
- * Only a [ConfirmedAggregateStatus] can change the adaptive scheme. Keep the previous value during a
- * manual check and while a new result is not yet confirmed. Probe lifecycle is rendered separately
- * through [ProbeLifecycleBadge], so a running check does not replace availability.
+ * Only a [ConfirmedAggregateStatus] can change the adaptive scheme. Probe lifecycle is rendered
+ * separately through [ProbeLifecycleBadge], so a running check does not replace availability.
  */
 @Composable
 fun LinkSondaTheme(

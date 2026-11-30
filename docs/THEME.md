@@ -12,7 +12,7 @@ The design system lives in `app/src/main/java/io/github/chuck852/linksonda/ui/th
 | Brightness | `SYSTEM` (default), `LIGHT`, `DARK` | System follows the Android setting. |
 | Confirmed status | `ConfirmedAggregateStatus` | Only a confirmed aggregate status can change the adaptive palette. |
 
-The aggregate status is deliberately wrapped in `ConfirmedAggregateStatus`. Production uses `UNKNOWN` for manual checks until the monitoring reducer is integrated in #25. The profile summary and individual outcomes use their own badge tones. `ProbeLifecycleBadge` renders `RUNNING` separately. Demo screens can exercise the confirmed palette states. Status and navigation bar icon appearance follows the effective light or dark brightness.
+The aggregate status is deliberately wrapped in `ConfirmedAggregateStatus`. Production supplies the selected profile's confirmed summary from the status reducer. A pending failure with a fresh prior confirmation leaves that check's contribution unchanged. The profile summary and individual outcomes use their own badge tones. `ProbeLifecycleBadge` renders `RUNNING` separately. Demo screens can exercise the confirmed palette states. Status and navigation bar icon appearance follows the effective light or dark brightness.
 
 ## Aggregate palettes
 

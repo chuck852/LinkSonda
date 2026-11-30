@@ -45,6 +45,7 @@ class ProbeExecutionCoordinator(
     private val network: NetworkSnapshotProvider,
     private val scope: CoroutineScope,
     private val probeEnabled: suspend (ProfileId, ProbeId) -> Boolean?,
+    private val executeStored: (suspend (ProfileId, ProbeConfig, ProbeMode) -> Unit)? = null,
 ) {
     private data class Progress(
         val running: Set<ProbeKey> = emptySet(),
@@ -206,6 +207,10 @@ class ProbeExecutionCoordinator(
     private suspend fun execute(profileId: ProfileId, config: ProbeConfig, mode: ProbeMode) {
         // This persisted check is the start boundary. Waiting jobs can be disabled while they
         // queue for a permit. After passing the boundary a run may finish and keep its result.
+        if (executeStored != null) {
+            executeStored.invoke(profileId, config, mode)
+            return
+        }
         if (probeEnabled(profileId, config.id) != true) return
         val outcome = gateway.execute(config, mode)
         currentCoroutineContext().ensureActive()
