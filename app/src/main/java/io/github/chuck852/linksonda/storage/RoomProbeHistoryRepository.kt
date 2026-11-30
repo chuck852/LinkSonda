@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.storage
 
+import io.github.chuck852.linksonda.domain.MeasurementPoint
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeFreshness
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.map
 /** Room-backed read model: exact [ProbeKey] and network, with pre-network skips kept separate. */
 class RoomProbeHistoryRepository(
     private val database: LinkSondaDatabase,
+    private val localPoint: MeasurementPoint? = null,
 ) : ProbeHistoryRepository {
     private val resultDao = database.probeResultDao()
 
@@ -64,15 +66,15 @@ class RoomProbeHistoryRepository(
     }
 
     private fun latestCompleted(key: ProbeKey, networkId: NetworkId?): Flow<ProbeResult.Completed?> =
-        resultDao.observeLatestCompleted(key.id.value, key.revision.value, networkId?.value)
+        resultDao.observeLatestCompleted(key.id.value, key.revision.value, networkId?.value, localPoint?.id)
             .map { it?.result as? ProbeResult.Completed }
 
     private fun latestSkipped(key: ProbeKey, networkId: NetworkId?): Flow<ProbeResult.Skipped?> =
-        resultDao.observeLatestSkipped(key.id.value, key.revision.value, networkId?.value)
+        resultDao.observeLatestSkipped(key.id.value, key.revision.value, networkId?.value, localPoint?.id)
             .map { it?.result as? ProbeResult.Skipped }
 
     private fun latestNetworklessSkip(key: ProbeKey): Flow<ProbeResult.Skipped?> =
-        resultDao.observeLatestNetworklessSkip(key.id.value, key.revision.value)
+        resultDao.observeLatestNetworklessSkip(key.id.value, key.revision.value, localPoint?.id)
             .map { it?.result as? ProbeResult.Skipped }
                 .map { skipped ->
                     skipped?.takeIf {
@@ -96,9 +98,9 @@ class RoomProbeHistoryRepository(
 
     private fun rows(key: ProbeKey, networkId: NetworkId?, limit: Int? = null): Flow<List<ProbeResult>> {
         val entities = if (limit == null) {
-            resultDao.observe(key.id.value, key.revision.value, networkId?.value)
+            resultDao.observe(key.id.value, key.revision.value, networkId?.value, localPoint?.id)
         } else {
-            resultDao.observeLimited(key.id.value, key.revision.value, networkId?.value, limit)
+            resultDao.observeLimited(key.id.value, key.revision.value, networkId?.value, limit, localPoint?.id)
         }
         return entities.map { rows -> rows.map { it.result } }
     }

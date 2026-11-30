@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.monitoring
 
+import io.github.chuck852.linksonda.domain.DiagnosticSession
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeOutcome
@@ -42,6 +43,8 @@ internal class MonitoringScheduler(
     private val isApproved: (ProbeConfig) -> Boolean,
     private val runProbe: suspend (ProfileId, ProbeConfig, String) -> ProbeResult?,
     private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val openDiagnosticSession: ((MonitoringProfile, String) -> DiagnosticSession?)? = null,
+    private val runDiagnosticProbe: (suspend (ProfileId, ProbeConfig, String, DiagnosticSession) -> ProbeResult?)? = null,
 ) {
     suspend fun hasEligible(profileId: ProfileId): Boolean =
         loadProfile(profileId)?.let { eligibleProbes(it).isNotEmpty() } == true
@@ -126,6 +129,7 @@ internal class MonitoringScheduler(
         startedAt: Long,
         progress: MutableStateFlow<MonitoringProgress>,
     ) = coroutineScope {
+        val diagnostic = openDiagnosticSession?.let { open -> open(profile, expectedSession) ?: return@coroutineScope }
         val queue = Channel<ProbeConfig>(Channel.RENDEZVOUS)
         fun isCurrentCycle() = network.value.sessionId == expectedSession && elapsedMillis() - startedAt < interval
         launch {
@@ -149,7 +153,11 @@ internal class MonitoringScheduler(
                     if (config.id in saved.disabledProbeIds || saved.schedule != profile.schedule ||
                         !isApproved(config) || !isCurrentCycle()
                     ) continue
-                    val result = runProbe(profile.id, config, expectedSession) ?: continue
+                    val result = if (diagnostic != null && runDiagnosticProbe != null) {
+                        runDiagnosticProbe.invoke(profile.id, config, expectedSession, diagnostic)
+                    } else {
+                        runProbe(profile.id, config, expectedSession)
+                    } ?: continue
                     if (network.value.sessionId == expectedSession) recordProgress(progress, result)
                 }
             }

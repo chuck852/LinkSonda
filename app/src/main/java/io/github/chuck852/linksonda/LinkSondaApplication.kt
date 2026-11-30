@@ -3,10 +3,15 @@ package io.github.chuck852.linksonda
 import android.app.Application
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.edit
 import androidx.room.Room
 import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
 import io.github.chuck852.linksonda.catalog.CatalogExecutionSource
+import io.github.chuck852.linksonda.domain.DiagnosticSession
 import io.github.chuck852.linksonda.domain.InconclusiveReason
+import io.github.chuck852.linksonda.domain.MeasurementOrigin
+import io.github.chuck852.linksonda.domain.MeasurementPoint
+import io.github.chuck852.linksonda.domain.diagnosticVersion
 import io.github.chuck852.linksonda.domain.ProbeAttempt
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeEndpointApproval
@@ -52,6 +57,7 @@ import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
 import java.time.Clock
+import java.util.UUID
 import kotlin.random.Random
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
@@ -81,7 +87,11 @@ class LinkSondaApplication : Application() {
 
     val database: LinkSondaDatabase by lazy {
         Room.databaseBuilder(this, LinkSondaDatabase::class.java, DATABASE_NAME)
-            .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LinkSondaDatabase.MIGRATION_1_2,
+                LinkSondaDatabase.MIGRATION_2_3,
+                LinkSondaDatabase.MIGRATION_3_4,
+            )
             .build()
     }
 
@@ -90,10 +100,10 @@ class LinkSondaApplication : Application() {
     internal val profiles by lazy {
         profileRepository.observeStoredProfiles().stateIn(applicationScope, SharingStarted.Eagerly, emptyList())
     }
-    val resultRepository by lazy { RoomResultRepository(database) }
+    val resultRepository by lazy { RoomResultRepository(database, measurementPoint) }
     val historyMaintenance by lazy { HistoryMaintenance(database) }
     val probeHistoryRepository: ProbeHistoryRepository by lazy {
-        RoomProbeHistoryRepository(database)
+        RoomProbeHistoryRepository(database, measurementPoint)
     }
 
     private val networkSnapshotProvider by lazy { AndroidNetworkSnapshotProvider(this) }
@@ -156,6 +166,14 @@ class LinkSondaApplication : Application() {
         return userHttpsApprovals.update(targetKey, approved)
     }
 
+    private val measurementPoint by lazy {
+        val preferences = getSharedPreferences("diagnostic-point", MODE_PRIVATE)
+        val id = preferences.getString("id", null) ?: UUID.randomUUID().toString().also { generated ->
+            preferences.edit(commit = true) { putString("id", generated) }
+        }
+        MeasurementPoint(MeasurementOrigin.ANDROID, id)
+    }
+
     private val localNetworkAccess by lazy { ProbeLocalNetworkAccess.android(this) }
     private val runnerRegistry by lazy { productionRunnerRegistry(localNetworkAccess) }
 
@@ -172,6 +190,9 @@ class LinkSondaApplication : Application() {
     }
     val probeExecutionGateway: ProbeExecutionGateway get() = probeExecutionService
 
+    private fun openDiagnosticSession(profile: MonitoringProfile, expectedNetwork: String? = null): DiagnosticSession? =
+        probeExecutionService.openDiagnosticSession(profile, measurementPoint, executionCatalog.catalogVersion, expectedNetwork)
+
     val probeExecutionCoordinator: ProbeExecutionCoordinator by lazy {
         ProbeExecutionCoordinator(
             gateway = probeExecutionGateway,
@@ -180,17 +201,18 @@ class LinkSondaApplication : Application() {
             network = networkSnapshotProvider,
             scope = applicationScope,
             probeEnabled = profileRepository::probeEnabled,
-            executeStored = stored@{ profileId, config, mode, expectedSessionId ->
+            openDiagnosticSession = { profile -> openDiagnosticSession(profile) },
+            executeDiagnostic = stored@{ profileId, config, mode, session ->
+                val current = profileRepository.readProfile(profileId) ?: return@stored null
+                val diagnostic = session ?: openDiagnosticSession(current) ?: return@stored null
+                if (diagnostic.profileVersion != current.diagnosticVersion()) return@stored null
                 val run = resultRepository.statusRun(profileId, config.key) ?: return@stored null
                 val background = mode == ProbeMode.BACKGROUND
                 if (background && settingsStore.settings.value.selectedProfileId != profileId.value) return@stored null
                 val power = if (background) getSystemService(PowerManager::class.java) else null
                 val idleBefore = power?.isDeviceIdleMode == true
-                val outcome = if (background) {
-                    expectedSessionId ?: return@stored null
-                    probeExecutionService.executeInSession(config, expectedSessionId) ?: return@stored null
-                } else {
-                    probeExecutionGateway.execute(config, mode)
+                val outcome = probeExecutionService.executeDiagnostic(config, mode, diagnostic) { cancelled ->
+                    resultRepository.saveRun(cancelled, run, mode) { statusNetwork.value?.id }
                 }
                 val result = outcome.result
                 val recorded = if (result is ProbeResult.Completed && result.outcome is ProbeOutcome.Failed &&
@@ -222,6 +244,8 @@ class LinkSondaApplication : Application() {
             loadProfile = profileRepository::readProfile,
             isApproved = { isBackgroundApproved(it, userHttpsApprovals.approvedKeys.value) },
             runProbe = probeExecutionCoordinator::runBackground,
+            openDiagnosticSession = ::openDiagnosticSession,
+            runDiagnosticProbe = probeExecutionCoordinator::runBackground,
         )
         val eligibleProfiles = combine(profiles, userHttpsApprovals.approvedKeys) { stored, approvedKeys ->
             stored.mapNotNullTo(mutableSetOf()) { entry ->
