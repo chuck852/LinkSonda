@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import io.github.chuck852.linksonda.domain.IpFamily
+import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.NetworkTransport
@@ -36,6 +37,7 @@ internal class AndroidNetworkSnapshotProvider(
     private val lock = Any()
     private var callbackNetwork: CallbackNetwork? = null
     private var observedDefault = activeNetwork()
+    private var observedFingerprint: NetworkId? = null
     private var generation = 0L
     private val mutableCurrent = MutableStateFlow<NetworkSnapshot?>(null)
 
@@ -98,7 +100,7 @@ internal class AndroidNetworkSnapshotProvider(
             null
         }
         if (activeNetwork() != network) return null
-        mutableCurrent.value = snapshot
+        publishSnapshot(network, snapshot)
         if (snapshot == null) return null
 
         val startGeneration = generation
@@ -119,7 +121,19 @@ internal class AndroidNetworkSnapshotProvider(
         if (observedDefault != network) {
             generation++
             observedDefault = network
+            observedFingerprint = null
         }
+    }
+
+    // Both synchronous captures and callbacks can be first to observe a new fingerprint.
+    // An incomplete snapshot can clear the UI without erasing the last known session identity.
+    private fun publishSnapshot(network: Network, snapshot: NetworkSnapshot?) {
+        if (network == observedDefault && snapshot != null) {
+            val previous = observedFingerprint
+            if (previous != null && previous != snapshot.id) generation++
+            observedFingerprint = snapshot.id
+        }
+        mutableCurrent.value = snapshot
     }
 
     private fun updateCallbackNetwork(network: Network, update: (CallbackNetwork) -> CallbackNetwork) {
@@ -128,9 +142,7 @@ internal class AndroidNetworkSnapshotProvider(
             val next = update(previous)
             callbackNetwork = next
             val snapshot = snapshot(next.capabilities, next.properties) ?: return
-            val previousSnapshot = mutableCurrent.value
-            if (previousSnapshot != null && previousSnapshot.id != snapshot.id) generation++
-            mutableCurrent.value = snapshot
+            publishSnapshot(network, snapshot)
         }
     }
 

@@ -765,6 +765,60 @@ class HttpProbeRunnerTest {
     }
 
     @Test
+    fun cloudflareChallengeOverridesExpectedStatusAndReportsRetryAfter() {
+        LocalHttpServer {
+            HttpResponseSpec(
+                status = 200,
+                headers = mapOf("CF-Mitigated" to "challenge", "Retry-After" to "120"),
+            )
+        }.use { server ->
+            val admission = RecordingAdmission()
+            val result = completed(runProbe(runner(), httpRequest(server.url("/")), admission = admission))
+            val retryAt = fixedNow.plusSeconds(120)
+
+            assertEquals(ProbeOutcome.Restricted(RestrictionReason.CHALLENGE, retryAt), result.outcome)
+            assertEquals(HttpObservation(200), result.observations.http)
+            assertEquals(
+                RecordedRestriction(admission.attempts.single(), RestrictionReason.CHALLENGE, retryAt),
+                admission.restrictions.single(),
+            )
+            assertEquals(1, server.calls().size)
+        }
+    }
+
+    @Test
+    fun httpsChallengeReportsTheRedirectHopAndStopsFollowingRedirects() {
+        LocalHttpServer(https = true) { call ->
+            when (call.path) {
+                "/start" -> HttpResponseSpec(status = 302, headers = mapOf("Location" to "/challenge"))
+                "/challenge" -> HttpResponseSpec(
+                    status = 302,
+                    headers = mapOf("cf-mitigated" to "challenge", "Location" to "/unexpected"),
+                )
+                else -> HttpResponseSpec(status = 200)
+            }
+        }.use { server ->
+            val admission = RecordingAdmission()
+            val result = completed(
+                runProbe(
+                    runner(trustTestTls = true),
+                    httpRequest(server.url("/start")),
+                    admission = admission,
+                ),
+            )
+
+            assertEquals(ProbeOutcome.Restricted(RestrictionReason.CHALLENGE), result.outcome)
+            assertEquals(HttpObservation(302), result.observations.http)
+            assertEquals(listOf("/start", "/challenge"), server.calls().map { it.path })
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.CHALLENGE, restriction.reason)
+            assertEquals(ProbeAttemptRole.REDIRECT, restriction.attempt.role)
+            assertEquals(ProbeProtocol.HTTPS, restriction.attempt.protocol)
+            assertEquals("HTTPS:GET:${server.url("/challenge")}", restriction.attempt.targetKey)
+        }
+    }
+
+    @Test
     fun forbiddenIsAccessDeniedAndReported() {
         LocalHttpServer { _ -> HttpResponseSpec(status = 403) }.use { server ->
             val admission = RecordingAdmission()

@@ -78,6 +78,7 @@ data class ProbeListItem(
     val state: ProbeState,
     val groupId: String,
     val groupName: String,
+    val isEnabled: Boolean = true,
 ) {
     init {
         require(groupId.isNotBlank() && groupName.isNotBlank())

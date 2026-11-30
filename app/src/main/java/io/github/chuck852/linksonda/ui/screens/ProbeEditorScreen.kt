@@ -86,6 +86,7 @@ fun ProbeEditorScreen(
     onTest: (ProbeConfig) -> Unit,
     onDraftChange: (ProbeEditorState) -> Unit,
     modifier: Modifier = Modifier,
+    isProbeDisabled: Boolean = false,
 ) {
     var state by rememberSaveable(
         initialState.probeId,
@@ -157,6 +158,7 @@ fun ProbeEditorScreen(
                 isBusy = isBusy,
                 canSave = canSave,
                 canTest = canTest,
+                isProbeDisabled = isProbeDisabled,
                 showValidation = showValidation,
                 validation = validation,
                 status = visibleStatus,
@@ -553,6 +555,7 @@ private fun ActionsCard(
     isBusy: Boolean,
     canSave: Boolean,
     canTest: Boolean,
+    isProbeDisabled: Boolean,
     showValidation: Boolean,
     validation: ProbeEditorValidation,
     status: ProbeEditorStatus?,
@@ -567,7 +570,7 @@ private fun ActionsCard(
         ) {
             OutlinedButton(
                 onClick = onTest,
-                enabled = canTest && !isBusy,
+                enabled = canTest && !isProbeDisabled && !isBusy,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
@@ -610,9 +613,11 @@ private fun ActionsCard(
                 )
             }
         }
-        if (!canTest) {
+        if (!canTest || isProbeDisabled) {
             Text(
-                text = stringResource(R.string.editor_test_unavailable),
+                text = stringResource(
+                    if (isProbeDisabled) R.string.probe_enable_to_run else R.string.editor_test_unavailable,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -624,7 +629,7 @@ private fun ActionsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (status != null) {
+        if (status != null && !(isProbeDisabled && status == ProbeEditorStatus.TestDisabled)) {
             EditorStatusText(status)
         }
         if (isDemo) {
@@ -677,6 +682,12 @@ private fun EditorStatusText(status: ProbeEditorStatus) {
             text = stringResource(R.string.editor_test_failed),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
+        )
+
+        ProbeEditorStatus.TestDisabled -> Text(
+            text = stringResource(R.string.probe_enable_to_run),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         ProbeEditorStatus.SaveFailed -> Text(

@@ -67,6 +67,14 @@
     <string name="overview_manual_title">Ручная проверка</string>
     <string name="overview_manual_body">Запустите проверки активного профиля.</string>
     <string name="overview_manual_unavailable">Создайте или выберите профиль, чтобы запустить проверки.</string>
+    <string name="overview_manual_no_enabled_checks">Добавьте или включите проверку в активном профиле, чтобы запустить её.</string>
+    <string name="overview_group_no_enabled_checks">Нет включённых проверок</string>
+    <plurals name="overview_group_enabled_probes">
+        <item quantity="one">Включена %1$d проверка</item>
+        <item quantity="few">Включены %1$d проверки</item>
+        <item quantity="many">Включено %1$d проверок</item>
+        <item quantity="other">Включено %1$d проверок</item>
+    </plurals>
     <string name="overview_manual_running">Ручная проверка уже выполняется.</string>
     <string name="overview_manual_demo">Только демо: сетевой запрос не будет отправлен.</string>
     <string name="execution_busy">Уже выполняется другой ручной запуск</string>
@@ -126,6 +134,8 @@
     <string name="probe_details_phases">Измеренные этапы</string>
     <string name="probe_details_observations">Наблюдения</string>
     <string name="probe_details_actions">Действия</string>
+    <string name="probe_disabled">Выключена</string>
+    <string name="probe_enable_to_run">Включите эту проверку в профиле, чтобы запустить её.</string>
     <string name="probe_details_history_title">История</string>
     <string name="probe_details_history">Записей о запусках этой проверки пока нет.</string>
 
@@ -540,6 +550,8 @@
     <string name="profile_delete_check_body">Удалить «%1$s»? Группа исчезнет, если это была её последняя проверка.</string>
     <string name="profile_check_deleted">Проверка удалена.</string>
     <string name="profile_check_delete_failed">Не удалось удалить проверку.</string>
+    <string name="profile_check_update_failed">Не удалось изменить состояние проверки.</string>
+    <string name="profile_check_enabled_switch">Включить проверку «%1$s» в запуски профиля</string>
     <string name="profile_error_required">Обязательное поле.</string>
     <string name="profile_error_interval">Используйте 60 или 300 секунд. Интервал 10 секунд пока недоступен.</string>
     <string name="profile_error_concurrency">Введите число от 1 до 4.</string>

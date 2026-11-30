@@ -26,7 +26,7 @@ Database: `linksonda.db`, schema version 1, exported to `app/schemas/io.github.c
 | --- | --- |
 | `probe_configs` | Immutable probe definition per `(probe_id, revision)`; request JSON and timeout. |
 | `profiles` | Profile name, preset metadata, schedule, thresholds and notification settings. |
-| `profile_probes` | Ordered profile-to-configuration links, scoped to a revision. |
+| `profile_probes` | Ordered profile-to-configuration links with the revision and per-profile enabled flag. |
 | `probe_groups` | Ordered named groups inside a profile. |
 | `probe_group_members` | Group membership with foreign keys back to the profile's probes. |
 | `network_snapshots` | Transport, IP families and validation state at capture time. |
@@ -65,7 +65,7 @@ OEM migration or phone-cloning tools are outside the app's control and may copy 
 
 ## Migration policy
 
-The settings migration from SharedPreferences to DataStore is covered by a Robolectric test. Room schema version 1 is the initial schema and is exported for future migration tests. Any later Room schema change must add a migration and a `MigrationTestHelper` test; destructive fallback is not used.
+The settings migration from SharedPreferences to DataStore is covered by a Robolectric test. Room v2 adds `profile_probes.enabled` with SQL default `1`. The v1→v2 migration keeps existing checks enabled and preserves their IDs, groups and history. Both schema versions are exported. Migration tests open an on-disk v1 database and validate it using the current Room schema. Destructive fallback is disabled.
 
 ## Verification
 

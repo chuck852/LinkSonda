@@ -238,6 +238,40 @@ class SecureDnsProbeRunnerTest {
     }
 
     @Test
+    fun dohCloudflareChallengeWithZeroRetryAfterIsReportedAndNotRetried() {
+        LocalHttpServer(https = true) {
+            HttpResponseSpec(
+                status = 503,
+                headers = mapOf(
+                    "cf-mitigated" to "challenge",
+                    "Content-Type" to "text/html",
+                    "Retry-After" to "0",
+                ),
+                body = "<html>Challenge</html>".toByteArray(),
+            )
+        }.use { server ->
+            val admission = RecordingAdmission()
+            val result = completed(
+                runProbe(
+                    runner = runner(trustTestTls = true, clock = Clock.fixed(fixedNow, java.time.ZoneOffset.UTC)),
+                    request = dohRequest(server.url("/dns-query")),
+                    admission = admission,
+                ),
+            )
+
+            assertEquals(ProbeOutcome.Restricted(RestrictionReason.CHALLENGE, fixedNow), result.outcome)
+            assertNull(result.observations.dns)
+            assertEquals(1, server.calls().size)
+            val restriction = admission.restrictions.single()
+            assertEquals(RestrictionReason.CHALLENGE, restriction.reason)
+            assertEquals(fixedNow, restriction.retryAt)
+            assertEquals(ProbeAttemptRole.PRIMARY, restriction.attempt.role)
+            assertEquals(ProbeProtocol.DOH, restriction.attempt.protocol)
+            assertEquals("127.0.0.1", restriction.attempt.infrastructureKey)
+        }
+    }
+
+    @Test
     fun dohForbiddenIsAccessDenied() {
         LocalHttpServer(https = true) {
             HttpResponseSpec(status = 403)

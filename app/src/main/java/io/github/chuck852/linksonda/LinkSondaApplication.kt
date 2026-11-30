@@ -49,7 +49,9 @@ class LinkSondaApplication : Application() {
     }
 
     val database: LinkSondaDatabase by lazy {
-        Room.databaseBuilder(this, LinkSondaDatabase::class.java, DATABASE_NAME).build()
+        Room.databaseBuilder(this, LinkSondaDatabase::class.java, DATABASE_NAME)
+            .addMigrations(LinkSondaDatabase.MIGRATION_1_2)
+            .build()
     }
 
     val profileRepository by lazy { RoomProfileRepository(database) }
@@ -90,6 +92,7 @@ class LinkSondaApplication : Application() {
             history = probeHistoryRepository,
             network = networkSnapshotProvider,
             scope = applicationScope,
+            probeEnabled = profileRepository::probeEnabled,
         )
     }
 

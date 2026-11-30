@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeMode
@@ -146,20 +145,19 @@ class MainActivity : ComponentActivity() {
                     runManualCheck = { profile ->
                         executionViewModel.run(profile, ProbeMode.MANUAL)
                     },
-                    retry = { config: ProbeConfig ->
-                        executionViewModel.retry(config, ProbeMode.MANUAL)
+                    retry = { profileId, config ->
+                        executionViewModel.retry(profileId, config, ProbeMode.MANUAL)
                     },
                     cancel = executionViewModel::cancel,
-                    test = { config ->
-                        val outcome = executionViewModel.test(config)
-                        ProbeTestOutcome(
-                            result = outcome.result,
-                            network = outcome.network,
-                            elapsed = (outcome.result as? ProbeResult.Completed)
-                                ?.timing
-                                ?.elapsed,
-                            isDemo = false,
-                        )
+                    test = { profileId, config ->
+                        executionViewModel.test(profileId, config)?.let { outcome ->
+                            ProbeTestOutcome(
+                                result = outcome.result,
+                                network = outcome.network,
+                                elapsed = (outcome.result as? ProbeResult.Completed)?.timing?.elapsed,
+                                isDemo = false,
+                            )
+                        }
                     },
                 )
             }
@@ -171,6 +169,7 @@ class MainActivity : ComponentActivity() {
                 executionHistory = executionHistory,
                 recentHistory = recentHistory,
                 executionActions = executionActions,
+                onSetProbeEnabled = application.profileRepository::setProbeEnabled,
                 onSaveProfile = { profile ->
                     try {
                         application.profileRepository.saveProfile(profile)

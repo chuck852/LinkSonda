@@ -38,15 +38,23 @@ class RoomProfileRepository(
     private val configDao = database.probeConfigDao()
 
     override fun observeProfiles(): Flow<List<MonitoringProfile>> =
-        profileDao.observeProfiles().map {
+        database.invalidationTracker.createFlow("profiles", "profile_probes").map {
             database.withTransaction {
                 profileDao.getProfiles().map { profile -> loadProfile(profile) }
             }
         }
 
+    suspend fun probeEnabled(profileId: ProfileId, probeId: ProbeId): Boolean? =
+        profileDao.probeEnabled(profileId.value, probeId.value)
+
+    suspend fun setProbeEnabled(profileId: ProfileId, probeId: ProbeId, enabled: Boolean): Boolean =
+        profileDao.setProbeEnabled(profileId.value, probeId.value, enabled) > 0
+
     override suspend fun saveProfile(profile: MonitoringProfile) {
         database.withTransaction {
             profile.preset.probes.forEach { saveConfig(it) }
+            // A dedicated toggle can commit before a profile edit made from an older snapshot.
+            val existing = profileDao.probes(profile.id.value).associateBy { it.probeId }
             profileDao.deleteGroupMembers(profile.id.value)
             profileDao.deleteGroups(profile.id.value)
             profileDao.deleteProbes(profile.id.value)
@@ -58,6 +66,7 @@ class RoomProfileRepository(
                         probeId = config.id.value,
                         revision = config.revision.value,
                         position = position,
+                        enabled = existing[config.id.value]?.enabled ?: (config.id !in profile.disabledProbeIds),
                     )
                 },
             )
@@ -139,6 +148,7 @@ class RoomProfileRepository(
                 enabled = entity.notificationsEnabled,
                 repeatInterval = entity.repeatIntervalMillis?.milliseconds,
             ),
+            disabledProbeIds = links.filterNot { it.enabled }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
         )
     }
 

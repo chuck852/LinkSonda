@@ -54,11 +54,13 @@ data class MonitoringProfile(
     val schedule: MonitoringSchedule,
     val thresholds: AlertThresholds,
     val notifications: NotificationSettings,
+    val disabledProbeIds: Set<ProbeId> = emptySet(),
 ) {
     init {
         require(name.isNotBlank())
         val configuredIds = preset.probes.map { it.id }.toSet()
         require(groups.all { configuredIds.containsAll(it.probeIds) })
+        require(configuredIds.containsAll(disabledProbeIds)) { "Disabled probes must belong to the profile" }
         require(groups.map { it.name }.distinct().size == groups.size) { "Group names must be unique" }
     }
 }

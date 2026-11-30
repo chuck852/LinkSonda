@@ -3,6 +3,8 @@ package io.github.chuck852.linksonda.storage
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -15,7 +17,7 @@ import androidx.room.TypeConverters
         ProbeResultEntity::class,
         IncidentEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -25,4 +27,12 @@ abstract class LinkSondaDatabase : RoomDatabase() {
     abstract fun networkSnapshotDao(): NetworkSnapshotDao
     abstract fun probeResultDao(): ProbeResultDao
     abstract fun incidentDao(): IncidentDao
+
+    companion object {
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profile_probes ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+    }
 }

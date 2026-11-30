@@ -56,6 +56,7 @@ fun copyMonitoringProfile(
         schedule = source.schedule,
         thresholds = source.thresholds,
         notifications = source.notifications,
+        disabledProbeIds = source.disabledProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
     )
 }
 
@@ -94,7 +95,11 @@ fun MonitoringProfile.removeProbe(probeId: ProbeId): MonitoringProfile {
         val remaining = group.probeIds - probeId
         if (remaining.isEmpty()) null else ProbeGroup(group.name, remaining)
     }
-    return copy(preset = preset.copy(probes = probes), groups = groups)
+    return copy(
+        preset = preset.copy(probes = probes),
+        groups = groups,
+        disabledProbeIds = disabledProbeIds - probeId,
+    )
 }
 
 fun MonitoringProfile.renameGroup(oldName: String, newName: String): MonitoringProfile {

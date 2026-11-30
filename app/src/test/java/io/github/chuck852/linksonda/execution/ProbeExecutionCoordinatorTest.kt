@@ -55,6 +55,7 @@ import org.junit.Test
 
 class ProbeExecutionCoordinatorTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val defaultProfileId = ProfileId("profile")
     private val networkA = network("wifi-a", Instant.parse("2026-11-01T10:00:00Z"))
     private val networkB = network("wifi-b", Instant.parse("2026-11-01T10:05:00Z"))
     private lateinit var provider: FakeNetworkProvider
@@ -93,6 +94,56 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
+    fun runExcludesProbesDisabledInTheProfileSnapshot() {
+        val enabled = config("enabled")
+        val disabled = config("disabled")
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway)
+        val profile = profile(listOf(enabled, disabled)).copy(disabledProbeIds = setOf(disabled.id))
+
+        coordinator.run(profile, ProbeMode.MANUAL)
+        runBlocking { awaitIdle(coordinator) }
+
+        assertEquals(listOf(enabled to ProbeMode.MANUAL), gateway.calls)
+        assertEquals(listOf(enabled.key), results.saved.map { it.first.context.probe })
+        assertTrue(coordinator.state.value.errors.isEmpty())
+    }
+
+    @Test
+    fun disableWhileQueuedSkipsTheQueuedProbeAndKeepsTheAdmittedResult() {
+        val probes = listOf(config("admitted"), config("queued"))
+        val profile = profile(probes, maxConcurrentProbes = 1)
+        val enabled = MutableStateFlow(true)
+        val admitted = CompletableDeferred<ProbeConfig>()
+        val releaseGateway = CompletableDeferred<Unit>()
+        val gateway = FakeGateway { config, _ ->
+            admitted.complete(config)
+            releaseGateway.await()
+            completed(config, networkA)
+        }
+        val coordinator = coordinator(gateway) { profileId, _ ->
+            assertEquals(profile.id, profileId)
+            enabled.value
+        }
+
+        coordinator.run(profile, ProbeMode.MANUAL)
+        val admittedConfig = runBlocking {
+            withTimeout(5_000) {
+                coordinator.state.first { state -> state.running == probes.map { it.key }.toSet() }
+                admitted.await()
+            }
+        }
+        enabled.value = false
+        releaseGateway.complete(Unit)
+        runBlocking { awaitIdle(coordinator) }
+
+        assertEquals(listOf(admittedConfig to ProbeMode.MANUAL), gateway.calls)
+        val outcome = completed(admittedConfig, networkA)
+        assertEquals(listOf(outcome.result to outcome.network), results.saved)
+        assertTrue(coordinator.state.value.errors.isEmpty())
+    }
+
+    @Test
     fun gatewaySnapshotIsNotReplacedByProviderSnapshot() {
         val probe = config("probe")
         val laterSnapshot = networkA.copy(capturedAt = Instant.parse("2026-11-01T10:00:05Z"))
@@ -127,7 +178,7 @@ class ProbeExecutionCoordinatorTest {
         val gateway = FakeGateway { config, _ -> completed(config, networkA) }
         val coordinator = coordinator(gateway)
 
-        coordinator.retry(probe, ProbeMode.MANUAL)
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
 
         runBlocking { awaitIdle(coordinator) }
         assertEquals(1, gateway.calls.size)
@@ -136,14 +187,47 @@ class ProbeExecutionCoordinatorTest {
     }
 
     @Test
+    fun retryUsesPersistedAvailabilityAndCanRunAgainAfterReenable() {
+        val probe = config("toggle-retry")
+        val removed = config("removed")
+        val enabled = MutableStateFlow(true)
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway) { profileId, probeId ->
+            assertEquals(defaultProfileId, profileId)
+            if (probeId == probe.id) enabled.value else null
+        }
+
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
+        runBlocking { awaitIdle(coordinator) }
+        val initialResult = results.saved.single()
+
+        enabled.value = false
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
+        coordinator.retry(defaultProfileId, removed, ProbeMode.MANUAL)
+        runBlocking { awaitIdle(coordinator) }
+
+        assertEquals(listOf(probe to ProbeMode.MANUAL), gateway.calls)
+        assertEquals(listOf(initialResult), results.saved)
+        assertTrue(coordinator.state.value.errors.isEmpty())
+
+        enabled.value = true
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
+        runBlocking { awaitIdle(coordinator) }
+
+        assertEquals(List(2) { probe to ProbeMode.MANUAL }, gateway.calls)
+        assertEquals(List(2) { probe.key }, results.saved.map { it.first.context.probe })
+        assertEquals(initialResult, results.saved.first())
+    }
+
+    @Test
     fun testCallsGatewayManuallyButSavesNothingAndStaysOutOfRunningAndHistory() {
         val probe = config("editor")
         val gateway = FakeGateway { config, _ -> completed(config, networkA) }
         val coordinator = coordinator(gateway)
 
-        val outcome = runBlocking { coordinator.test(probe) }
+        val outcome = runBlocking { coordinator.test(null, probe) }
 
-        assertEquals(networkA, outcome.network)
+        assertEquals(networkA, outcome?.network)
         assertEquals(listOf(ProbeMode.MANUAL), gateway.calls.map { it.second })
         assertEquals(0, provider.captures)
         assertTrue(results.saved.isEmpty())
@@ -151,6 +235,24 @@ class ProbeExecutionCoordinatorTest {
         assertTrue(coordinator.state.value.errors.isEmpty())
         assertTrue(history.stateCalls.isEmpty())
         assertTrue(history.recentCalls.isEmpty())
+    }
+
+    @Test
+    fun editorTestBlocksSavedDisabledProbeButAllowsUnsavedDraft() = runBlocking {
+        val disabled = config("saved-disabled")
+        val draft = config("unsaved-draft")
+        val gateway = FakeGateway { config, _ -> completed(config, networkA) }
+        val coordinator = coordinator(gateway) { profileId, probeId ->
+            assertEquals(defaultProfileId, profileId)
+            assertEquals(disabled.id, probeId)
+            false
+        }
+
+        assertNull(coordinator.test(defaultProfileId, disabled))
+        assertTrue(gateway.calls.isEmpty())
+        assertEquals(completed(draft, networkA), coordinator.test(null, draft))
+        assertEquals(listOf(draft to ProbeMode.MANUAL), gateway.calls)
+        assertTrue(results.saved.isEmpty())
     }
 
     @Test
@@ -271,7 +373,7 @@ class ProbeExecutionCoordinatorTest {
                 while (gateway.calls.isEmpty()) delay(1)
             }
         }
-        coordinator.retry(probe, ProbeMode.MANUAL)
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
         assertEquals(
             "Another manual run is in progress",
             coordinator.state.value.errors[probe.key],
@@ -296,7 +398,7 @@ class ProbeExecutionCoordinatorTest {
         }
         val coordinator = coordinator(gateway)
 
-        coordinator.retry(probe, ProbeMode.MANUAL)
+        coordinator.retry(defaultProfileId, probe, ProbeMode.MANUAL)
         runBlocking {
             withTimeout(5_000) {
                 while (gateway.calls.isEmpty()) delay(1)
@@ -467,8 +569,11 @@ class ProbeExecutionCoordinatorTest {
         )
     }
 
-    private fun coordinator(gateway: ProbeExecutionGateway): ProbeExecutionCoordinator =
-        ProbeExecutionCoordinator(gateway, results, history, provider, scope)
+    private fun coordinator(
+        gateway: ProbeExecutionGateway,
+        probeEnabled: suspend (ProfileId, ProbeId) -> Boolean? = { _, _ -> true },
+    ): ProbeExecutionCoordinator =
+        ProbeExecutionCoordinator(gateway, results, history, provider, scope, probeEnabled)
 
     private suspend fun awaitIdle(coordinator: ProbeExecutionCoordinator) {
         withTimeout(5_000) {
@@ -494,7 +599,7 @@ class ProbeExecutionCoordinatorTest {
     private fun profile(
         probes: List<ProbeConfig>,
         maxConcurrentProbes: Int = 2,
-        id: String = "profile",
+        id: String = defaultProfileId.value,
     ) = MonitoringProfile(
         id = ProfileId(id),
         name = "Profile",

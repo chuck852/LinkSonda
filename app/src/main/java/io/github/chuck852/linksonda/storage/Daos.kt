@@ -24,9 +24,6 @@ interface ProbeConfigDao {
 @Dao
 interface ProfileDao {
     @Query("SELECT * FROM profiles ORDER BY name COLLATE NOCASE, profile_id")
-    fun observeProfiles(): Flow<List<ProfileEntity>>
-
-    @Query("SELECT * FROM profiles ORDER BY name COLLATE NOCASE, profile_id")
     suspend fun getProfiles(): List<ProfileEntity>
 
     @Query("SELECT * FROM profiles WHERE profile_id = :profileId")
@@ -34,6 +31,12 @@ interface ProfileDao {
 
     @Query("SELECT * FROM profile_probes WHERE profile_id = :profileId ORDER BY position")
     suspend fun probes(profileId: String): List<ProfileProbeEntity>
+
+    @Query("SELECT enabled FROM profile_probes WHERE profile_id = :profileId AND probe_id = :probeId")
+    suspend fun probeEnabled(profileId: String, probeId: String): Boolean?
+
+    @Query("UPDATE profile_probes SET enabled = :enabled WHERE profile_id = :profileId AND probe_id = :probeId")
+    suspend fun setProbeEnabled(profileId: String, probeId: String, enabled: Boolean): Int
 
     @Query("SELECT * FROM probe_groups WHERE profile_id = :profileId ORDER BY position")
     suspend fun groups(profileId: String): List<ProbeGroupEntity>

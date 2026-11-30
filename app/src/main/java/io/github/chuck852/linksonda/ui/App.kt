@@ -35,9 +35,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -112,6 +114,7 @@ import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -134,6 +137,7 @@ fun LinkSondaApp(
     executionHistory: Map<ProbeKey, ProbeHistoryState> = emptyMap(),
     recentHistory: Map<ProbeKey, List<ProbeResult>> = emptyMap(),
     executionActions: ProbeExecutionActions = ProbeExecutionActions(),
+    onSetProbeEnabled: (suspend (ProfileId, ProbeId, Boolean) -> Boolean)? = null,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
@@ -264,6 +268,8 @@ fun LinkSondaApp(
         }
         var editorBusy by remember { mutableStateOf(false) }
         var profileEditorBusy by remember { mutableStateOf(false) }
+        var pendingProbeChange by remember { mutableStateOf<Pair<ProfileId, ProbeId>?>(null) }
+        val latestProfiles by rememberUpdatedState(profiles)
         var editorStatus by remember { mutableStateOf<ProbeEditorStatus?>(null) }
         var editorDraft by remember { mutableStateOf<ProbeEditorState?>(null) }
         val demoManualMessage = stringResource(R.string.overview_manual_demo)
@@ -285,6 +291,7 @@ fun LinkSondaApp(
         val groupRenameFailedMessage = stringResource(R.string.profile_group_rename_failed)
         val checkDeletedMessage = stringResource(R.string.profile_check_deleted)
         val checkDeleteFailedMessage = stringResource(R.string.profile_check_delete_failed)
+        val checkUpdateFailedMessage = stringResource(R.string.profile_check_update_failed)
         val demoActionMessage = stringResource(R.string.action_demo)
         val editorSavedTemplate = stringResource(R.string.editor_saved)
         val runningKeys = executionState?.running ?: emptySet()
@@ -299,7 +306,7 @@ fun LinkSondaApp(
             !currentOverview.isDemo &&
                 activeStoredProfile != null &&
                 executionActions.runManualCheck != null &&
-                currentOverview.manualCheck != ManualCheckState.RUNNING -> {
+                currentOverview.manualCheck == ManualCheckState.IDLE -> {
                 val profile = activeStoredProfile
                 { executionActions.runManualCheck(profile) }
             }
@@ -332,7 +339,10 @@ fun LinkSondaApp(
             } else {
                 executionActions.retry?.let { retry ->
                     { key ->
-                        currentOverview.probes.firstOrNull { it.key == key }?.config?.let(retry)
+                        val item = currentOverview.probes.firstOrNull { it.key == key && it.isEnabled }
+                        if (activeStoredProfile != null && item != null) {
+                            retry(activeStoredProfile.id, item.config)
+                        }
                     }
                 }
             },
@@ -340,7 +350,10 @@ fun LinkSondaApp(
             onEdit = { key ->
                 editorStatus = null
                 editorDraft = null
-                navigation = navigation.openProbeEditor(key.id.value)
+                navigation = navigation.openProbeEditor(
+                    probeId = key.id.value,
+                    profileId = activeStoredProfile?.id?.value?.takeUnless { currentOverview.isDemo },
+                )
             },
         )
         val openNewEditor: (String?) -> Unit = { profileId ->
@@ -348,9 +361,11 @@ fun LinkSondaApp(
             editorDraft = null
             navigation = navigation.openProbeEditor(profileId = profileId)
         }
-        val editorTargetProfile = (navigation.current as? AppRoute.ProbeEditor)?.let { editorRoute ->
-            editorRoute.profileId?.let { id -> profiles.firstOrNull { it.id.value == id } }
-                ?: activeStoredProfile
+        val editorRoute = navigation.current as? AppRoute.ProbeEditor
+        val editorTargetProfile = when {
+            editorRoute == null || currentOverview.isDemo -> null
+            editorRoute.profileId == null -> activeStoredProfile
+            else -> profiles.firstOrNull { it.id.value == editorRoute.profileId }
         }
         val persistProfile: suspend (MonitoringProfile) -> Boolean = { profile ->
             val save = onSaveProfile
@@ -365,6 +380,51 @@ fun LinkSondaApp(
                     false
                 }
             }
+        }
+        fun mutateProfile(
+            pendingProbe: Pair<ProfileId, ProbeId>? = null,
+            mutation: suspend () -> Boolean,
+            onComplete: suspend (Boolean) -> Unit,
+        ) {
+            if (profileEditorBusy || editorBusy) return
+            profileEditorBusy = true
+            pendingProbeChange = pendingProbe
+            scope.launch {
+                val saved = try {
+                    mutation()
+                } finally {
+                    pendingProbeChange = null
+                    profileEditorBusy = false
+                }
+                onComplete(saved)
+            }
+        }
+        fun updateProbeEnabled(profileId: ProfileId, probeId: ProbeId, enabled: Boolean) {
+            val setEnabled = onSetProbeEnabled ?: return
+            mutateProfile(
+                pendingProbe = profileId to probeId,
+                mutation = {
+                    val saved = try {
+                        setEnabled(profileId, probeId, enabled)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (saved) {
+                        // Profile saves use the emitted profile. Wait for this change before
+                        // allowing a save to submit another snapshot.
+                        snapshotFlow { latestProfiles.firstOrNull { it.id == profileId } }.first { current ->
+                            current == null || current.preset.probes.none { it.id == probeId } ||
+                                (probeId !in current.disabledProbeIds) == enabled
+                        }
+                    }
+                    saved
+                },
+                onComplete = { saved ->
+                    if (!saved) snackbarHostState.showSnackbar(checkUpdateFailedMessage)
+                },
+            )
         }
         val onCreateProfile: () -> Unit = create@{
             if (onSaveProfile == null) return@create
@@ -437,6 +497,7 @@ fun LinkSondaApp(
             }
         }
         val onEditorSave: (ProbeDraft) -> Unit = save@{ draft ->
+            if (profileEditorBusy || editorBusy) return@save
             val targetProfile = editorTargetProfile
             val profileSaver = onSaveProfile
             if (targetProfile != null && profileSaver != null) {
@@ -488,25 +549,30 @@ fun LinkSondaApp(
             }
         }
         val onEditorTest: (ProbeConfig) -> Unit = test@{ probe ->
-            val test = executionActions.test ?: editorActions.onTest ?: return@test
+            if (editorBusy || profileEditorBusy || probe.id in editorTargetProfile?.disabledProbeIds.orEmpty()) return@test
+            val test = executionActions.test?.takeUnless { currentOverview.isDemo }
+            val demoTest = editorActions.onTest
+            if (test == null && demoTest == null) return@test
+            val profileId = editorTargetProfile?.id
+            editorBusy = true
             scope.launch {
-                editorBusy = true
                 editorStatus = ProbeEditorStatus.Running
-                val result = try {
-                    test(probe)
+                val status = try {
+                    val result = if (test != null) test(profileId, probe) else demoTest?.invoke(probe)
+                    if (result == null) {
+                        ProbeEditorStatus.TestDisabled
+                    } else {
+                        ProbeEditorStatus.TestCompleted(ProbeExecutionSnapshot.of(probe), result)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    null
-                }
-                editorBusy = false
-                editorStatus = if (result == null) {
                     ProbeEditorStatus.TestFailed
-                } else {
-                    ProbeEditorStatus.TestCompleted(
-                        ProbeExecutionSnapshot.of(probe),
-                        result,
-                    )
+                } finally {
+                    editorBusy = false
+                }
+                if (navigation.stack.lastOrNull { it is AppRoute.ProbeEditor } == editorRoute) {
+                    editorStatus = status
                 }
             }
         }
@@ -610,9 +676,7 @@ fun LinkSondaApp(
                     }
 
                     is AppRoute.ProbeEditor -> {
-                        val targetProfile = route.profileId?.let { id ->
-                            profiles.firstOrNull { it.id.value == id }
-                        } ?: if (route.profileId == null) activeStoredProfile else null
+                        val targetProfile = editorTargetProfile
                         val editorOverview = targetProfile?.toOverviewUiState(
                             ungroupedGroupName,
                             network = executionState?.currentNetwork,
@@ -670,7 +734,7 @@ fun LinkSondaApp(
                                 initialState = editorDraft ?: builtState,
                                 baseConfig = item?.config,
                                 isDemo = currentOverview.isDemo,
-                                isBusy = editorBusy,
+                                isBusy = editorBusy || profileEditorBusy,
                                 canSave = editorActions.onSave != null ||
                                     (onSaveProfile != null && targetProfile != null),
                                 canTest = executionActions.test != null || editorActions.onTest != null,
@@ -678,6 +742,7 @@ fun LinkSondaApp(
                                 onSave = onEditorSave,
                                 onTest = onEditorTest,
                                 onDraftChange = { editorDraft = it },
+                                isProbeDisabled = item?.isEnabled == false,
                             )
                         }
                     }
@@ -699,51 +764,57 @@ fun LinkSondaApp(
                             profileEditorStateHolder.SaveableStateProvider(profile.id.value) {
                                 ProfileEditorScreen(
                                     profile = profile,
-                                isBusy = profileEditorBusy,
-                                canSave = onSaveProfile != null,
-                                onSave = { updated ->
-                                    scope.launch {
-                                        profileEditorBusy = true
-                                        val saved = persistProfile(updated)
-                                        profileEditorBusy = false
-                                        if (saved) {
-                                            navigation = navigation.back() ?: navigation
-                                            snackbarHostState.showSnackbar(profileSavedMessage)
-                                        } else {
-                                            snackbarHostState.showSnackbar(profileSaveFailedMessage)
+                                    isBusy = profileEditorBusy || editorBusy,
+                                    canSave = onSaveProfile != null,
+                                    onSave = { updated ->
+                                        mutateProfile(mutation = { persistProfile(updated) }) { saved ->
+                                            if (saved && navigation.current == route) {
+                                                navigation = navigation.back() ?: navigation
+                                            }
+                                            snackbarHostState.showSnackbar(
+                                                if (saved) profileSavedMessage else profileSaveFailedMessage,
+                                            )
                                         }
-                                    }
-                                },
-                                onRenameGroup = { oldName, newName ->
-                                    val updated = try {
-                                        profile.renameGroup(oldName, newName)
-                                    } catch (_: IllegalArgumentException) {
-                                        null
-                                    }
-                                    scope.launch {
-                                        val saved = updated != null && persistProfile(updated)
-                                        snackbarHostState.showSnackbar(
-                                            if (saved) groupRenamedMessage else groupRenameFailedMessage,
+                                    },
+                                    onRenameGroup = { oldName, newName ->
+                                        mutateProfile(
+                                            mutation = {
+                                                val updated = try {
+                                                    profile.renameGroup(oldName, newName)
+                                                } catch (_: IllegalArgumentException) {
+                                                    null
+                                                }
+                                                updated != null && persistProfile(updated)
+                                            },
+                                            onComplete = { saved ->
+                                                snackbarHostState.showSnackbar(
+                                                    if (saved) groupRenamedMessage else groupRenameFailedMessage,
+                                                )
+                                            },
                                         )
-                                    }
-                                },
-                                onEditCheck = { probe ->
-                                    editorStatus = null
-                                    editorDraft = null
-                                    navigation = navigation.openProbeEditor(
-                                        probeId = probe.id.value,
-                                        profileId = profile.id.value,
-                                    )
-                                },
-                                onDeleteCheck = { probe ->
-                                    scope.launch {
-                                        val saved = persistProfile(profile.removeProbe(probe.id))
-                                        snackbarHostState.showSnackbar(
-                                            if (saved) checkDeletedMessage else checkDeleteFailedMessage,
+                                    },
+                                    onEditCheck = { probe ->
+                                        editorStatus = null
+                                        editorDraft = null
+                                        navigation = navigation.openProbeEditor(
+                                            probeId = probe.id.value,
+                                            profileId = profile.id.value,
                                         )
-                                    }
-                                },
+                                    },
+                                    onDeleteCheck = { probe ->
+                                        mutateProfile(mutation = { persistProfile(profile.removeProbe(probe.id)) }) { saved ->
+                                            snackbarHostState.showSnackbar(
+                                                if (saved) checkDeletedMessage else checkDeleteFailedMessage,
+                                            )
+                                        }
+                                    },
                                     onAddCheck = { openNewEditor(profile.id.value) },
+                                    pendingProbeId = pendingProbeChange?.takeIf { it.first == profile.id }?.second,
+                                    onSetProbeEnabled = if (onSetProbeEnabled == null) {
+                                        null
+                                    } else {
+                                        { probeId, enabled -> updateProbeEnabled(profile.id, probeId, enabled) }
+                                    },
                                 )
                             }
                         }

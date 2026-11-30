@@ -226,28 +226,38 @@ private fun GroupCard(
             ) {
                 AggregateStatusBadge(status = group.status, label = group.status.profileResultsLabel(isDemo))
                 Text(
-                    text = if (group.status == AggregateStatus.UNKNOWN) {
-                        pluralStringResource(
-                            R.plurals.overview_group_configured_probes,
-                            group.totalProbes,
-                            group.totalProbes,
-                        )
-                    } else {
-                        pluralStringResource(
+                    text = when {
+                        !isDemo && group.enabledProbes == 0 ->
+                            stringResource(R.string.overview_group_no_enabled_checks)
+                        group.status == AggregateStatus.UNKNOWN ->
+                            pluralStringResource(
+                                if (group.enabledProbes == group.totalProbes) {
+                                    R.plurals.overview_group_configured_probes
+                                } else {
+                                    R.plurals.overview_group_enabled_probes
+                                },
+                                group.enabledProbes,
+                                group.enabledProbes,
+                            )
+                        else -> pluralStringResource(
                             if (isDemo) R.plurals.overview_group_probes else R.plurals.overview_group_matched,
-                            group.totalProbes,
+                            group.enabledProbes,
                             group.availableProbes,
-                            group.totalProbes,
+                            group.enabledProbes,
                         )
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            AvailabilityBar(
-                statuses = probes.map { if (isDemo) it.status else it.state.currentResultStatus() },
-                totalProbes = group.totalProbes,
-            )
+            if (isDemo || group.enabledProbes > 0) {
+                AvailabilityBar(
+                    statuses = probes.filter { it.isEnabled }.map {
+                        if (isDemo) it.status else it.state.currentResultStatus()
+                    },
+                    totalProbes = group.enabledProbes,
+                )
+            }
         }
     }
 }
@@ -310,7 +320,13 @@ private fun ManualCheckCard(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                text = stringResource(R.string.overview_manual_body),
+                text = stringResource(
+                    when (state) {
+                        ManualCheckState.UNAVAILABLE -> R.string.overview_manual_unavailable
+                        ManualCheckState.NO_ENABLED_CHECKS -> R.string.overview_manual_no_enabled_checks
+                        ManualCheckState.IDLE, ManualCheckState.RUNNING -> R.string.overview_manual_body
+                    },
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -318,13 +334,6 @@ private fun ManualCheckCard(
                 ProbeLifecycleBadge(lifecycle = ProbeLifecycle.RUNNING)
                 Text(
                     text = stringResource(R.string.overview_manual_running),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (state == ManualCheckState.UNAVAILABLE) {
-                Text(
-                    text = stringResource(R.string.overview_manual_unavailable),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -33,6 +33,7 @@ import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.ui.checks.DisabledProbeBadge
 import io.github.chuck852.linksonda.ui.checks.FreshnessBadge
 import io.github.chuck852.linksonda.ui.checks.OutcomeBadge
 import io.github.chuck852.linksonda.ui.checks.ProbeActions
@@ -109,6 +110,9 @@ private fun HeaderCard(item: ProbeListItem, isDemo: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
             ) {
+                if (!item.isEnabled) {
+                    DisabledProbeBadge()
+                }
                 if (isDemo) {
                     ProbeStatusBadge(status = item.status)
                 }
@@ -167,7 +171,7 @@ private fun ActionsCard(
                 } else {
                     Button(
                         onClick = { actions.onRetry?.invoke(item.key) },
-                        enabled = actions.onRetry != null,
+                        enabled = item.isEnabled && actions.onRetry != null,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -195,9 +199,11 @@ private fun ActionsCard(
                     )
                 }
             }
-            if (!isRunning && actions.onRetry == null) {
+            if (!isRunning && (!item.isEnabled || actions.onRetry == null)) {
                 Text(
-                    text = stringResource(R.string.action_retry_unavailable),
+                    text = stringResource(
+                        if (item.isEnabled) R.string.action_retry_unavailable else R.string.probe_enable_to_run,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
