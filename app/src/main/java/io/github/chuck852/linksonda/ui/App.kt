@@ -54,6 +54,11 @@ import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.catalog.BuiltInCatalog
 import io.github.chuck852.linksonda.catalog.CatalogTarget
 import io.github.chuck852.linksonda.catalog.catalogTargetToProfile
+import io.github.chuck852.linksonda.catalog.russiaNetworkTemplate
+import io.github.chuck852.linksonda.domain.CompositeRun
+import io.github.chuck852.linksonda.domain.CompositeRunMode
+import io.github.chuck852.linksonda.domain.CompositeRunRecord
+import io.github.chuck852.linksonda.domain.CompositeRunState
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.network.UserHttpsApprovalTarget
@@ -93,6 +98,7 @@ import io.github.chuck852.linksonda.ui.navigation.AppTab
 import io.github.chuck852.linksonda.ui.navigation.CheckGroupFilter
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewScreen
+import io.github.chuck852.linksonda.ui.overview.CompositeOverviewActions
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
 import io.github.chuck852.linksonda.ui.overview.BackgroundMonitoringCard
 import io.github.chuck852.linksonda.ui.overview.MonitoringActions
@@ -105,6 +111,7 @@ import io.github.chuck852.linksonda.storage.ProfileStatusHistory
 import io.github.chuck852.linksonda.ui.profiles.ProfileEditorScreen
 import io.github.chuck852.linksonda.ui.profiles.ProfileListScreen
 import io.github.chuck852.linksonda.ui.profiles.toOverviewUiState
+import io.github.chuck852.linksonda.ui.report.CompositeReportScreen
 import io.github.chuck852.linksonda.ui.screens.ChecksScreen
 import io.github.chuck852.linksonda.ui.screens.ApprovedHttpsRequestsSection
 import io.github.chuck852.linksonda.ui.screens.HttpsBackgroundApprovalCard
@@ -160,9 +167,14 @@ internal fun LinkSondaApp(
     httpsApprovalTarget: (ProbeConfig) -> UserHttpsApprovalTarget? = { null },
     onSetHttpsApproval: (suspend (ProfileId, ProbeKey, String, Boolean) -> Boolean)? = null,
     onRevokeHttpsApproval: (suspend (String) -> Boolean)? = null,
+    activeCompositeRun: CompositeRunRecord? = null,
+    compositeRuns: List<CompositeRun> = emptyList(),
+    onStartCompositeRun: ((MonitoringProfile, CompositeRunMode) -> Boolean)? = null,
+    onCancelCompositeRun: (() -> Unit)? = null,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+    val activeRun = activeCompositeRun?.takeIf { it.state == CompositeRunState.RUNNING }
     val approvedHttpsProbeIds = remember(activeStoredProfile, approvedHttpsKeys, httpsApprovalTarget) {
         activeStoredProfile?.preset?.probes.orEmpty().mapNotNull { config ->
             config.id.takeIf { httpsApprovalTarget(config)?.targetKey?.let(approvedHttpsKeys::contains) == true }
@@ -187,6 +199,7 @@ internal fun LinkSondaApp(
         monitoringEligible,
         profileStatus,
         approvedHttpsProbeIds,
+        activeRun,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -202,18 +215,25 @@ internal fun LinkSondaApp(
                 networkKnownOffline,
                 executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
                 approvedHttpsProbeIds,
-            )?.copy(monitoring = when (monitoringState?.phase) {
-                MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
-                MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
-                MonitoringPhase.STARTING -> OverviewMonitoring.STARTING
-                MonitoringPhase.STOPPING -> OverviewMonitoring.STOPPING
-                MonitoringPhase.INTERRUPTED -> OverviewMonitoring.INTERRUPTED
-                MonitoringPhase.IDLE, null -> if (monitoringEligible) {
-                    OverviewMonitoring.STOPPED
-                } else {
-                    OverviewMonitoring.NOT_CONFIGURED
-                }
-            }) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
+            )?.let { overview ->
+                overview.copy(
+                    manualCheck = if (activeRun?.session?.profileId == activeStoredProfile.id) {
+                        ManualCheckState.RUNNING
+                    } else overview.manualCheck,
+                    monitoring = when (monitoringState?.phase) {
+                        MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
+                        MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
+                        MonitoringPhase.STARTING -> OverviewMonitoring.STARTING
+                        MonitoringPhase.STOPPING -> OverviewMonitoring.STOPPING
+                        MonitoringPhase.INTERRUPTED -> OverviewMonitoring.INTERRUPTED
+                        MonitoringPhase.IDLE, null -> if (monitoringEligible) {
+                            OverviewMonitoring.STOPPED
+                        } else {
+                            OverviewMonitoring.NOT_CONFIGURED
+                        }
+                    },
+                )
+            } ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
         }
     }
     val executionRunning = executionState?.running?.isNotEmpty() == true
@@ -272,15 +292,46 @@ internal fun LinkSondaApp(
             }
         }
         if (!settings.onboardingCompleted) {
+            val scope = rememberCoroutineScope()
+            val name = stringResource(R.string.profile_composite_russia)
+            val description = stringResource(R.string.composite_first_run_description)
+            val failure = stringResource(R.string.profile_preset_failed)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val template = remember { russiaNetworkTemplate() }
+            val showTemplate = onStartCompositeRun != null && onSaveProfile != null &&
+                profiles.none { it.template?.id == template.id }
+            val choices = if (showTemplate) {
+                listOf(FirstRunProfile(COMPOSITE_FIRST_RUN, name, description)) + availableProfiles
+            } else availableProfiles
+            var saving by remember { mutableStateOf(false) }
             FirstRunScreen(
-                profiles = availableProfiles,
+                profiles = choices,
                 onComplete = { profileId, updateChecksEnabled ->
-                    onSettingsChange {
-                        it.copy(
-                            onboardingCompleted = true,
-                            selectedProfileId = profileId,
-                            updateChecksEnabled = updateChecksEnabled,
-                        )
+                    val complete: (String?) -> Unit = { selected ->
+                        onSettingsChange {
+                            it.copy(
+                                onboardingCompleted = true,
+                                selectedProfileId = selected,
+                                updateChecksEnabled = updateChecksEnabled,
+                            )
+                        }
+                    }
+                    if (profileId != COMPOSITE_FIRST_RUN) {
+                        if (!saving) complete(profileId)
+                    } else if (!saving && onSaveProfile != null) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                val profile = template.materialize(ProfileId("profile-${UUID.randomUUID()}"), name)
+                                if (onSaveProfile(profile)) {
+                                    complete(profile.id.value)
+                                } else {
+                                    android.widget.Toast.makeText(context, failure, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            } finally {
+                                saving = false
+                            }
+                        }
                     }
                 },
             )
@@ -329,6 +380,7 @@ internal fun LinkSondaApp(
         val profileCopyFailedMessage = stringResource(R.string.profile_copy_failed)
         val presetCreatedMessage = stringResource(R.string.profile_preset_created)
         val presetFailedMessage = stringResource(R.string.profile_preset_failed)
+        val compositeName = stringResource(R.string.profile_composite_russia)
         val profileActivatedMessage = stringResource(R.string.profile_activated)
         val profileDeletedMessage = stringResource(R.string.profile_deleted)
         val profileDeleteFailedMessage = stringResource(R.string.profile_delete_failed)
@@ -342,6 +394,13 @@ internal fun LinkSondaApp(
         val demoActionMessage = stringResource(R.string.action_demo)
         val editorSavedTemplate = stringResource(R.string.editor_saved)
         val runningKeys = executionState?.running ?: emptySet()
+        fun startComposite(profile: MonitoringProfile, mode: CompositeRunMode) {
+            if (onStartCompositeRun?.invoke(profile, mode) != true) return
+            if (navigation.current is AppRoute.CompositeReport) {
+                navigation = navigation.back() ?: navigation
+            }
+            navigation = navigation.openCompositeReport(profile.id.value)
+        }
         val onRunManualCheck: (() -> Unit)? = when {
             currentOverview.isDemo && currentOverview.manualCheck == ManualCheckState.IDLE -> {
                 {
@@ -350,17 +409,21 @@ internal fun LinkSondaApp(
                     }
                 }
             }
-            !currentOverview.isDemo &&
-                activeStoredProfile != null &&
-                executionActions.runManualCheck != null &&
+            activeStoredProfile != null && activeRun == null &&
                 currentOverview.manualCheck == ManualCheckState.IDLE -> {
                 val profile = activeStoredProfile
-                { executionActions.runManualCheck(profile) }
+                if (onStartCompositeRun != null) {
+                    { startComposite(profile, CompositeRunMode.BASIC) }
+                } else {
+                    executionActions.runManualCheck?.let { run -> { run(profile) } }
+                }
             }
             else -> null
         }
         val onCancelManualCheck: (() -> Unit)? =
-            if (!currentOverview.isDemo &&
+            if (activeRun != null && activeRun.session.profileId == activeStoredProfile?.id) {
+                onCancelCompositeRun
+            } else if (!currentOverview.isDemo &&
                 activeStoredProfile != null &&
                 currentOverview.manualCheck == ManualCheckState.RUNNING &&
                 executionActions.cancelManual != null
@@ -519,6 +582,26 @@ internal fun LinkSondaApp(
             onSettingsChange { it.copy(selectedProfileId = profile.id.value) }
             scope.launch {
                 snackbarHostState.showSnackbar(profileActivatedMessage)
+            }
+        }
+        val onSelectComposite: (() -> Unit)? = onSaveProfile?.let {
+            {
+                val template = russiaNetworkTemplate()
+                val existing = activeStoredProfile?.takeIf { it.template?.id == template.id }
+                    ?: profiles.firstOrNull { it.template?.id == template.id }
+                val profile = existing ?: template.materialize(
+                    ProfileId("profile-${UUID.randomUUID()}"),
+                    compositeName,
+                )
+                mutateProfile(mutation = { existing != null || persistProfile(profile) }) { saved ->
+                    if (saved) {
+                        onSettingsChange { settings -> settings.copy(selectedProfileId = profile.id.value) }
+                        profileEditorStateHolder.removeState(profile.id.value)
+                        navigation = navigation.openProfileEditor(profile.id.value)
+                    } else {
+                        snackbarHostState.showSnackbar(presetFailedMessage)
+                    }
+                }
             }
         }
         val onDeleteProfileAction: (MonitoringProfile) -> Unit = delete@{ profile ->
@@ -686,6 +769,24 @@ internal fun LinkSondaApp(
                             onCancelManualCheck = onCancelManualCheck,
                             onOpenProfiles = openProfiles,
                             onProbeClick = { navigation = navigation.openProbeDetails(it.id.value) },
+                            reportContent = activeStoredProfile?.let { profile ->
+                                val latest = compositeRuns.firstOrNull { it.record.session.profileId == profile.id }
+                                val extended = onStartCompositeRun != null && activeRun == null &&
+                                    currentOverview.manualCheck == ManualCheckState.IDLE &&
+                                    profile.extendedProbeIds.any { it !in profile.disabledProbeIds }
+                                if (latest != null || extended) {
+                                    {
+                                        CompositeOverviewActions(
+                                            onOpenLatest = latest?.let { run ->
+                                                { navigation = navigation.openCompositeReport(profile.id.value, run.record.session.id) }
+                                            },
+                                            onRunExtended = if (extended) {
+                                                { startComposite(profile, CompositeRunMode.EXTENDED) }
+                                            } else null,
+                                        )
+                                    }
+                                } else null
+                            },
                             monitoringContent = if (monitoringState != null && monitoringActions != null) {
                                 {
                                     BackgroundMonitoringCard(
@@ -717,9 +818,44 @@ internal fun LinkSondaApp(
                             onDelete = onDeleteProfileAction,
                             builtInPresets = BuiltInCatalog.exposedTargets,
                             onCopyPreset = onCopyBuiltInPreset,
+                            onSelectComposite = onSelectComposite,
                         )
 
-                        AppTab.HISTORY -> HistoryScreen()
+                        AppTab.HISTORY -> HistoryScreen(runs = compositeRuns) { run ->
+                            navigation = navigation.openCompositeReport(
+                                run.record.session.profileId.value,
+                                run.record.session.id,
+                            )
+                        }
+                    }
+
+                    is AppRoute.CompositeReport -> {
+                        val pending = activeRun?.takeIf {
+                            it.session.profileId.value == route.profileId &&
+                                (route.sessionId == null || it.session.id == route.sessionId)
+                        }
+                        val profileRuns = compositeRuns.filter { it.record.session.profileId.value == route.profileId }
+                        val saved = profileRuns.firstOrNull { candidate ->
+                            val id = pending?.session?.id ?: route.sessionId
+                            id == null || id == candidate.record.session.id
+                        }
+                        val run = if (pending != null) CompositeRun(pending, saved?.results.orEmpty()) else saved
+                        if (run == null) {
+                            Box(Modifier.fillMaxSize().padding(LinkSondaSpacing.screen)) {
+                                Text(stringResource(R.string.composite_report_unavailable))
+                            }
+                        } else {
+                            val profile = profiles.firstOrNull { it.id == run.record.session.profileId }
+                            CompositeReportScreen(
+                                run = run,
+                                history = profileRuns,
+                                now = maxOf(now, Instant.now()),
+                                onRepeat = profile?.takeIf { activeRun == null && onStartCompositeRun != null }?.let {
+                                    { startComposite(it, run.record.plan.mode) }
+                                },
+                                onCancel = if (pending != null) onCancelCompositeRun else null,
+                            )
+                        }
                     }
 
                     is AppRoute.FilteredChecks -> ChecksScreen(
@@ -893,6 +1029,33 @@ internal fun LinkSondaApp(
                                         }
                                     },
                                     onAddCheck = { openNewEditor(profile.id.value) },
+                                    onApplyTemplate = if (onSaveProfile == null) null else { updated ->
+                                        mutateProfile(mutation = { persistProfile(updated) }) { saved ->
+                                            snackbarHostState.showSnackbar(
+                                                if (saved) profileSavedMessage else profileSaveFailedMessage,
+                                            )
+                                        }
+                                    },
+                                    onSetProbeExtended = if (onSaveProfile == null) null else { probeId, extended ->
+                                        val updated = profile.copy(
+                                            extendedProbeIds = if (extended) {
+                                                profile.extendedProbeIds + probeId
+                                            } else profile.extendedProbeIds - probeId,
+                                        )
+                                        mutateProfile(mutation = {
+                                            if (!persistProfile(updated)) false
+                                            else {
+                                                snapshotFlow {
+                                                    latestProfiles.firstOrNull { it.id == profile.id }
+                                                }.first { current ->
+                                                    current == null || (probeId in current.extendedProbeIds) == extended
+                                                }
+                                                true
+                                            }
+                                        }) { saved ->
+                                            if (!saved) snackbarHostState.showSnackbar(checkUpdateFailedMessage)
+                                        }
+                                    },
                                     pendingProbeId = pendingProbeChange?.takeIf { it.first == profile.id }?.second,
                                     onSetProbeEnabled = if (onSetProbeEnabled == null) {
                                         null
@@ -923,6 +1086,8 @@ internal fun LinkSondaApp(
         }
     }
 }
+
+private const val COMPOSITE_FIRST_RUN = "built-in:composite"
 
 @Composable
 private fun AppTopBar(
@@ -1019,6 +1184,7 @@ private fun AppRoute.title(): String = when (this) {
     }
 
     is AppRoute.ProfileEditor -> stringResource(R.string.profile_editor_title)
+    is AppRoute.CompositeReport -> stringResource(R.string.composite_report_title)
     AppRoute.Settings -> stringResource(R.string.top_bar_settings)
 }
 

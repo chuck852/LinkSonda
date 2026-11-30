@@ -29,6 +29,9 @@ sealed interface AppRoute {
     data class ProfileEditor(val profileId: String) : AppRoute {
         init { require(profileId.isNotBlank()) }
     }
+    data class CompositeReport(val profileId: String, val sessionId: String? = null) : AppRoute {
+        init { require(profileId.isNotBlank() && (sessionId == null || sessionId.isNotBlank())) }
+    }
     data object Settings : AppRoute
 }
 
@@ -52,6 +55,8 @@ data class AppNavigationState(
             is AppRoute.Tab -> route.tab
             is AppRoute.FilteredChecks, is AppRoute.ProbeDetails, is AppRoute.ProbeEditor -> AppTab.CHECKS
             is AppRoute.ProfileEditor -> AppTab.PRESETS
+            is AppRoute.CompositeReport -> stack.asReversed().drop(1).firstNotNullOfOrNull(AppRoute::tabOrNull)
+                ?: AppTab.HISTORY
             AppRoute.Settings -> stack.asReversed().drop(1).firstNotNullOfOrNull(AppRoute::tabOrNull)
                 ?: AppTab.OVERVIEW
         }
@@ -78,6 +83,9 @@ data class AppNavigationState(
     fun openProfileEditor(profileId: String): AppNavigationState =
         copy(stack = stack + AppRoute.ProfileEditor(profileId))
 
+    fun openCompositeReport(profileId: String, sessionId: String? = null): AppNavigationState =
+        copy(stack = stack + AppRoute.CompositeReport(profileId, sessionId))
+
     fun openSettings(): AppNavigationState =
         copy(stack = stack + AppRoute.Settings)
 
@@ -91,6 +99,7 @@ fun AppRoute.tabOrNull(): AppTab? = when (this) {
     is AppRoute.Tab -> tab
     is AppRoute.FilteredChecks, is AppRoute.ProbeDetails, is AppRoute.ProbeEditor -> AppTab.CHECKS
     is AppRoute.ProfileEditor -> AppTab.PRESETS
+    is AppRoute.CompositeReport -> null
     AppRoute.Settings -> null
 }
 
@@ -111,6 +120,7 @@ private fun AppRoute.toSaveableKey(): String = when (this) {
     is AppRoute.ProbeEditor ->
         "editor:${probeId.orEmpty()}|${initialProtocol.orEmpty()}|${profileId.orEmpty()}"
     is AppRoute.ProfileEditor -> "profile:$profileId"
+    is AppRoute.CompositeReport -> "report:$profileId|${sessionId.orEmpty()}"
     AppRoute.Settings -> "settings"
 }
 
@@ -140,6 +150,13 @@ private fun routeFromSaveableKey(key: String): AppRoute? = when {
         .takeIf(String::isNotBlank)
         ?.let(AppRoute::ProfileEditor)
 
+    key.startsWith(REPORT_PREFIX) -> {
+        val values = key.removePrefix(REPORT_PREFIX).split('|', limit = 2)
+        values.firstOrNull()?.takeIf(String::isNotBlank)?.let { profile ->
+            AppRoute.CompositeReport(profile, values.getOrNull(1)?.takeIf(String::isNotBlank))
+        }
+    }
+
     key == SETTINGS_KEY -> AppRoute.Settings
     else -> null
 }
@@ -149,4 +166,5 @@ private const val CHECKS_PREFIX = "checks:"
 private const val DETAILS_PREFIX = "details:"
 private const val EDITOR_PREFIX = "editor:"
 private const val PROFILE_PREFIX = "profile:"
+private const val REPORT_PREFIX = "report:"
 private const val SETTINGS_KEY = "settings"

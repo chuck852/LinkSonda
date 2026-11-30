@@ -68,6 +68,7 @@ fun OverviewScreen(
     monitoringContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     onProbeClick: ((ProbeListItem) -> Unit)? = null,
+    reportContent: (@Composable () -> Unit)? = null,
 ) {
     val visible = state.probes.filter { it.isEnabled }.sortedBy { it.observedResult.ordinal }
     val (network, resources) = visible.partition { it.isNetworkControl }
@@ -86,6 +87,7 @@ fun OverviewScreen(
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
         ) {
             if (state.isDemo) item("demo") { DemoBanner() }
+            if (reportContent != null) item("report-actions") { reportContent() }
             item("summary") { CurrentReading(state, network.ifEmpty { resources }, onOpenProfiles) }
 
             if (monitoringContent != null && !state.isDemo && state.activeProfile != null) {
