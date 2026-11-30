@@ -425,6 +425,10 @@ internal class HttpProbeRunner internal constructor(
             .protocols(listOf(Protocol.HTTP_1_1))
             .eventListener(listener)
             .addNetworkInterceptor { chain ->
+                val peer = chain.connection()?.socket()?.inetAddress
+                if (peer != null && localAccess.blocks(attempt.endpointKey, peer)) {
+                    hopAdmission.denyLocalAccess()
+                }
                 hopAdmission.chargeReusedRequest(attempt)
                 chain.proceedWithoutRestrictionFollowUp()
             }

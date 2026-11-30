@@ -114,6 +114,15 @@ internal class ProbeExecutionService(
         }
     }
 
+    internal fun knownExecutionBlock(config: ProbeConfig): SkipReason? = when {
+        registry.runnerFor(config.request) == null || !config.request.isSupportedByRunner() -> SkipReason.UNSUPPORTED
+        config.request.isBlockedByLocalAccess() -> SkipReason.PERMISSION_DENIED
+        else -> null
+    }
+
+    private fun ProbeRequest.isSupportedByRunner(): Boolean =
+        this !is ProbeRequest.SystemDns || systemResolverFamily() != null
+
     private suspend fun execute(
         config: ProbeConfig,
         mode: ProbeMode,
@@ -125,6 +134,9 @@ internal class ProbeExecutionService(
             if (diagnostic == null) outcome else outcome.withDiagnostic(diagnostic, config, checkNotNull(recorder), interruption)
         val runner = registry.runnerFor(config.request)
             ?: return enrich(skipped(config, diagnostic?.network, SkipReason.UNSUPPORTED, sessionId = diagnostic?.networkSessionId))
+        if (!config.request.isSupportedByRunner()) {
+            return enrich(skipped(config, diagnostic?.network, SkipReason.UNSUPPORTED, sessionId = diagnostic?.networkSessionId))
+        }
         if (diagnostic != null && diagnostic.network == null) {
             return enrich(skipped(config, network = null, SkipReason.NO_NETWORK))
         }

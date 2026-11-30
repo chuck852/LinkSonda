@@ -42,7 +42,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -909,6 +912,41 @@ class SecureDnsProbeRunnerTest {
         }
         blocked.countDown()
         assertTrue(interrupted.get())
+    }
+
+    @Test
+    fun cancellingDoHWhileWaitingForBootstrapAdmissionSkipsResolution() = runBlocking {
+        val admissionEntered = CompletableDeferred<Unit>()
+        val admissionReleased = CompletableDeferred<Unit>()
+        val resolved = AtomicBoolean(false)
+        val resolver = HostResolver { _, _ ->
+            resolved.set(true)
+            emptyList()
+        }
+        val admission = ProbeAdmission { attempt ->
+            if (attempt.role == ProbeAttemptRole.DNS_BOOTSTRAP) {
+                admissionEntered.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    admissionReleased.complete(Unit)
+                }
+            }
+            AdmissionDecision.Allowed
+        }
+        val job = launch {
+            runner(trustTestTls = true, hostResolver = resolver).run(
+                probeRunRequest(dohRequest("https://localhost:1/dns-query"), 5.seconds),
+                admission,
+            )
+        }
+        withTimeout(2.seconds) {
+            admissionEntered.await()
+            job.cancel()
+            admissionReleased.await()
+            job.join()
+        }
+        assertEquals(false, resolved.get())
     }
 
     @Test

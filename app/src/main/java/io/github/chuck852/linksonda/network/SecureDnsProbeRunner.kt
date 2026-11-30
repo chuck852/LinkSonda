@@ -518,36 +518,39 @@ internal class SecureDnsProbeRunner internal constructor(
             builder.dns(Dns { hostname ->
                 val host = normalizeHost(hostname) ?: throw UnknownHostException(hostname)
                 try {
-                    runBlocking {
-                        withTimeout(remainingMillis(startNanos, timeout).milliseconds) {
-                            val dns = admission.authorize(
-                                ProbeAttempt(
-                                    targetKey = ProbeTargetKey.dnsBootstrap(host),
-                                    protocol = ProbeProtocol.DNS_SYSTEM,
-                                    role = ProbeAttemptRole.DNS_BOOTSTRAP,
-                                    endpointKey = host,
-                                    infrastructureKey = SYSTEM_DNS,
-                                ),
-                            )
-                            if (dns is AdmissionDecision.Denied) throw AdmissionDeniedException(dns)
-                            val addresses = try {
-                                resolver.resolve(host, probe.family)
-                                    .filter { probe.family == null || it.family() == probe.family }
-                            } catch (error: DnsCapacityExceededException) {
-                                throw error
-                            } catch (error: SecurityException) {
-                                throw BootstrapDnsException(error)
-                            } catch (error: IOException) {
-                                throw BootstrapDnsException(error)
+                    runBlocking(caller) {
+                        runCatching {
+                            withTimeout(remainingMillis(startNanos, timeout).milliseconds) {
+                                val dns = admission.authorize(
+                                    ProbeAttempt(
+                                        targetKey = ProbeTargetKey.dnsBootstrap(host),
+                                        protocol = ProbeProtocol.DNS_SYSTEM,
+                                        role = ProbeAttemptRole.DNS_BOOTSTRAP,
+                                        endpointKey = host,
+                                        infrastructureKey = SYSTEM_DNS,
+                                    ),
+                                )
+                                if (dns is AdmissionDecision.Denied) throw AdmissionDeniedException(dns)
+                                currentCoroutineContext().ensureActive()
+                                val addresses = try {
+                                    resolver.resolve(host, probe.family)
+                                        .filter { probe.family == null || it.family() == probe.family }
+                                } catch (error: DnsCapacityExceededException) {
+                                    throw error
+                                } catch (error: SecurityException) {
+                                    throw BootstrapDnsException(error)
+                                } catch (error: IOException) {
+                                    throw BootstrapDnsException(error)
+                                }
+                                if (addresses.isEmpty()) throw UnknownHostException(hostname)
+                                val permittedAddresses = addresses.filterNot { localAccess.blocks(host, it) }
+                                if (permittedAddresses.isEmpty()) {
+                                    throw BootstrapDnsException(SecurityException("Local network permission denied"))
+                                }
+                                permittedAddresses
                             }
-                            if (addresses.isEmpty()) throw UnknownHostException(hostname)
-                            val permittedAddresses = addresses.filterNot { localAccess.blocks(host, it) }
-                            if (permittedAddresses.isEmpty()) {
-                                throw BootstrapDnsException(SecurityException("Local network permission denied"))
-                            }
-                            permittedAddresses
                         }
-                    }
+                    }.getOrThrow()
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
                     throw SocketTimeoutException("DNS lookup timed out")
                 }

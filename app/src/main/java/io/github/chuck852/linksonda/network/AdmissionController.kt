@@ -29,8 +29,10 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal data class AdmissionAssessment(
     val decision: AdmissionDecision,
@@ -216,11 +218,15 @@ class AdmissionController(
         val until = effectiveCooldown(reason, retryAt, now)
         rememberCooldown(identity, until)
         try {
-            store.update { snapshot ->
-                AdmissionUpdate(
-                    snapshot.pruned(policy, now).withCooldown(identity, until),
-                    Unit,
-                )
+            // The restriction has already been observed. A concurrent cancellation must not
+            // discard the server's deadline while waiting for the local ledger transaction.
+            withContext(NonCancellable) {
+                store.update { snapshot ->
+                    AdmissionUpdate(
+                        snapshot.pruned(policy, now).withCooldown(identity, until),
+                        Unit,
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e

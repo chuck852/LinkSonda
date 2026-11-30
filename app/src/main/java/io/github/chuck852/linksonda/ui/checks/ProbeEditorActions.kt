@@ -6,6 +6,7 @@ import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.SkipReason
 import kotlin.time.Duration
 
 data class ProbeDraft(
@@ -66,6 +67,7 @@ data class ProbeEditorAdmission(
 data class ProbeEditorAvailability(
     val manual: ProbeEditorAdmission,
     val background: ProbeEditorAdmission,
+    val blockReason: SkipReason? = null,
 )
 
 /** Storage, test execution and read-only request assessment for the draft. */

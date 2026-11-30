@@ -164,11 +164,30 @@ class ProbeExecutionServiceTest {
             host == "192.168.1.53" && dnsPort == 53
         }
 
-        val outcome = service(runner, gate = gate, localAccess = localAccess)
-            .execute(config, ProbeMode.MANUAL)
+        val execution = service(runner, gate = gate, localAccess = localAccess)
+        assertEquals(SkipReason.PERMISSION_DENIED, execution.knownExecutionBlock(config))
+        val outcome = execution.execute(config, ProbeMode.MANUAL)
 
         assertEquals(SkipReason.PERMISSION_DENIED, assertSkipped(outcome).reason)
         assertSame(network, outcome.network)
+        assertEquals(0, gate.authorizeCalls.size)
+        assertEquals(0, runner.calls)
+    }
+
+    @Test
+    fun preflightAndExecutionRejectUnsupportedSystemDnsOptions() = runBlocking {
+        val gate = FakeGate()
+        val runner = FakeRunner { request, _ -> completedResult(request) }
+        val execution = service(runner, gate = gate)
+        val questions = listOf(
+            ProbeRequest.SystemDns(DnsQuestion("example.test", 5), DnsExpectation(0, true)),
+            ProbeRequest.SystemDns(DnsQuestion("example.test", 1), DnsExpectation(3, false)),
+        )
+        for (question in questions) {
+            val config = ProbeConfig(ProbeId("system-dns"), "System DNS", question, 5.seconds)
+            assertEquals(SkipReason.UNSUPPORTED, execution.knownExecutionBlock(config))
+            assertEquals(SkipReason.UNSUPPORTED, assertSkipped(execution.execute(config, ProbeMode.MANUAL)).reason)
+        }
         assertEquals(0, gate.authorizeCalls.size)
         assertEquals(0, runner.calls)
     }

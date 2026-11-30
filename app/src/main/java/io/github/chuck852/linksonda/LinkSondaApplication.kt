@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -143,7 +144,7 @@ class LinkSondaApplication : Application() {
     }
     private val endpointResolver = CatalogProbeEndpointResolver(executionCatalog)
 
-    internal suspend fun assessProbe(config: ProbeConfig): ProbeEditorAvailability {
+    internal suspend fun assessProbe(config: ProbeConfig): ProbeEditorAvailability = withContext(Dispatchers.IO) {
         suspend fun assess(mode: ProbeMode): ProbeEditorAdmission {
             val assessment = admissionController.assess(config, mode, endpointResolver)
             return ProbeEditorAdmission(
@@ -152,9 +153,10 @@ class LinkSondaApplication : Application() {
                 assessment.operationQualified,
             )
         }
-        return ProbeEditorAvailability(
+        ProbeEditorAvailability(
             manual = assess(ProbeMode.MANUAL),
             background = assess(ProbeMode.BACKGROUND),
+            blockReason = probeExecutionService.knownExecutionBlock(config),
         )
     }
 

@@ -20,7 +20,10 @@ import java.net.URI
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,6 +96,37 @@ class AdmissionSeriesTest {
         assertEquals(expected, gate.authorizeInSeries(udp, ProbeMode.MANUAL, series))
         val reopened = gate(FileAdmissionStore(file))
         assertEquals(expected, reopened.assess(comparison().first(), ProbeMode.MANUAL, resolver).decision)
+    }
+
+    @Test
+    fun observedRetryAfterSurvivesCancellationWhileWaitingForTheLedger() = runBlocking {
+        val persisted = FileAdmissionStore(file)
+        val updating = CompletableDeferred<Unit>()
+        val resumeWrite = CompletableDeferred<Unit>()
+        val blocked = object : AdmissionStore by persisted {
+            override suspend fun <T> update(transform: (AdmissionSnapshot) -> AdmissionUpdate<T>): T {
+                updating.complete(Unit)
+                resumeWrite.await()
+                return persisted.update(transform)
+            }
+        }
+        val (udp, _, doh) = comparison().map(::target)
+        val until = start.plusSeconds(1_800)
+        val reporting = launch {
+            gate(blocked).reportRestriction(attempt(doh), RestrictionReason.RATE_LIMITED, until)
+        }
+        withTimeout(2.seconds) {
+            updating.await()
+            reporting.cancel()
+            resumeWrite.complete(Unit)
+            reporting.join()
+        }
+
+        val reopened = gate(FileAdmissionStore(file))
+        assertEquals(
+            AdmissionDecision.Denied(SkipReason.COOLDOWN, until),
+            reopened.authorizeInSeries(udp, ProbeMode.MANUAL, AdmissionSeries(AdmissionSeriesKind.REFINEMENT)),
+        )
     }
 
     @Test

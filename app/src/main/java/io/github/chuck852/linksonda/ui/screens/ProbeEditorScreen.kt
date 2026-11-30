@@ -228,6 +228,8 @@ private fun RequestAvailabilityCard(availability: ProbeEditorAvailability?, clea
             Text(stringResource(R.string.editor_admission_cleartext))
         } else if (availability == null) {
             Text(stringResource(R.string.editor_admission_checking))
+        } else if (availability.blockReason != null) {
+            Text(stringResource(availability.blockReason.label()))
         } else {
             AdmissionRow(R.string.editor_admission_manual, availability.manual)
             AdmissionRow(R.string.editor_admission_background, availability.background)
