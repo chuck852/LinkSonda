@@ -102,6 +102,7 @@ The app-scoped `ProbeExecutionCoordinator` owns execution jobs. `ProbeExecutionS
 
 ## Planned components
 
+- The [probe status reducer](STATUS_REDUCER.md) defines per-probe transitions, confirmation and recovery for #25. Connecting the reducer to production history and presentation is a follow-up.
 - UI presents probe results, their age and context, monitoring controls, and local history.
 - Probe runners perform bounded HTTP and DNS operations using platform trust defaults; TCP Connect, TLS handshake, system DNS, direct UDP/TCP DNS, HTTP/HTTPS, ICMP Echo, DoH and DoT are implemented behind `ProbeRunner`.
 - Monitoring uses a scheduler and an explicit, user-started session. A foreground service is a candidate for periodic work. Stopping a session must cancel active I/O and close sockets. Long device sleep and vendor power policies may introduce gaps.
