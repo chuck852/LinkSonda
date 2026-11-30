@@ -253,10 +253,15 @@ class RoomResultRepository(
     override suspend fun saveResult(result: ProbeResult, network: NetworkSnapshot?) =
         saveObservation(result, network, null, null)
 
-    internal suspend fun saveRun(outcome: ProbeExecutionOutcome, run: ProbeStatusRun, activeSession: () -> String?) =
-        saveObservation(outcome.result, outcome.network, run, outcome.networkSessionId?.let { sessionId ->
+    internal suspend fun saveRun(outcome: ProbeExecutionOutcome, run: ProbeStatusRun, activeSession: () -> String?) {
+        val captured = when (val result = outcome.result) {
+            is ProbeResult.Completed -> result.copy(networkAtRun = outcome.network)
+            is ProbeResult.Skipped -> result.copy(networkAtRun = outcome.network)
+        }
+        saveObservation(captured, outcome.network, run, outcome.networkSessionId?.let { sessionId ->
             { sessionId.takeIf { it == activeSession() } }
         })
+    }
 
     private suspend fun saveObservation(
         result: ProbeResult,

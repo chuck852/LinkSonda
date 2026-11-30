@@ -92,6 +92,8 @@ import io.github.chuck852.linksonda.ui.navigation.CheckGroupFilter
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewScreen
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
+import io.github.chuck852.linksonda.ui.overview.networkUiSummary
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.storage.ProfileStatusHistory
 import io.github.chuck852.linksonda.ui.profiles.ProfileEditorScreen
 import io.github.chuck852.linksonda.ui.profiles.ProfileListScreen
@@ -140,6 +142,8 @@ fun LinkSondaApp(
     executionActions: ProbeExecutionActions = ProbeExecutionActions(),
     onSetProbeEnabled: (suspend (ProfileId, ProbeId, Boolean) -> Boolean)? = null,
     profileStatus: ProfileStatusHistory? = null,
+    currentNetwork: NetworkSnapshot? = executionState?.currentNetwork,
+    networkKnownOffline: Boolean = false,
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
@@ -155,7 +159,8 @@ fun LinkSondaApp(
         ungroupedGroupName,
         executionHistory,
         executionState?.running,
-        executionState?.currentNetwork,
+        currentNetwork,
+        networkKnownOffline,
         profileStatus,
         now,
     ) {
@@ -167,9 +172,10 @@ fun LinkSondaApp(
                 executionHistory,
                 executionState?.running ?: emptySet(),
                 Instant.now(),
-                executionState?.currentNetwork,
+                currentNetwork,
                 profileStatus,
-            ) ?: OverviewUiState.Empty
+                networkKnownOffline,
+            ) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
         }
     }
     val executionRunning = executionState?.running?.isNotEmpty() == true
@@ -682,7 +688,8 @@ fun LinkSondaApp(
                         val targetProfile = editorTargetProfile
                         val editorOverview = targetProfile?.toOverviewUiState(
                             ungroupedGroupName,
-                            network = executionState?.currentNetwork,
+                            network = currentNetwork,
+                            networkKnownOffline = networkKnownOffline,
                         ) ?: currentOverview
                         val item = route.probeId?.let { editorOverview.probe(ProbeId(it)) }
                         if (route.profileId != null && targetProfile == null) {

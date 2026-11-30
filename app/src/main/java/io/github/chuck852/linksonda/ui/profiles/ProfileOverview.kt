@@ -8,7 +8,6 @@ import io.github.chuck852.linksonda.domain.reduceProbeStatus
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
-import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeFreshness
@@ -22,12 +21,12 @@ import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.storage.ProfileStatusHistory
 import io.github.chuck852.linksonda.ui.overview.GroupUiSummary
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
-import io.github.chuck852.linksonda.ui.overview.NetworkUiSummary
 import io.github.chuck852.linksonda.ui.overview.OverviewFreshness
 import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
 import io.github.chuck852.linksonda.ui.overview.OverviewUiState
 import io.github.chuck852.linksonda.ui.overview.ProfileUiSummary
 import io.github.chuck852.linksonda.ui.overview.ProtocolUiSummary
+import io.github.chuck852.linksonda.ui.overview.networkUiSummary
 import java.time.Instant
 import kotlin.time.Duration
 
@@ -44,6 +43,7 @@ fun MonitoringProfile.toOverviewUiState(
     now: Instant = Instant.now(),
     network: NetworkSnapshot? = null,
     statusHistory: ProfileStatusHistory? = null,
+    networkKnownOffline: Boolean = false,
 ): OverviewUiState {
     val reductions = statusHistory?.takeIf { it.profileId == id && it.networkId == network?.id }
         ?.reductions.orEmpty()
@@ -118,11 +118,7 @@ fun MonitoringProfile.toOverviewUiState(
         },
         lastUpdatedSecondsAgo = lastUpdatedSecondsAgo,
         monitoring = OverviewMonitoring.NOT_CONFIGURED,
-        network = NetworkUiSummary(
-            contextKnown = network != null,
-            transports = network?.transports ?: emptySet(),
-            validation = network?.validation ?: NetworkValidation.UNKNOWN,
-        ),
+        network = networkUiSummary(network, networkKnownOffline),
         activeProfile = ProfileUiSummary(
             id = id.value,
             name = name,

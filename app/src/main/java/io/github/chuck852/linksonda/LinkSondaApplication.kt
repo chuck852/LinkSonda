@@ -77,6 +77,7 @@ class LinkSondaApplication : Application() {
 
     private val networkSnapshotProvider by lazy { AndroidNetworkSnapshotProvider(this) }
     internal val statusNetwork get() = networkSnapshotProvider.statusSession
+    internal val activeNetworkContext get() = networkSnapshotProvider.activeContext
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal val profileStatus by lazy {

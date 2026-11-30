@@ -1,6 +1,9 @@
 package io.github.chuck852.linksonda.ui.overview
 
 import io.github.chuck852.linksonda.domain.AggregateStatus
+import io.github.chuck852.linksonda.domain.CellularNetworkDetails
+import io.github.chuck852.linksonda.domain.IpFamily
+import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
 import io.github.chuck852.linksonda.domain.ProbeId
@@ -15,10 +18,31 @@ enum class OverviewFreshness { MISSING, FRESH, STALE }
 enum class ManualCheckState { UNAVAILABLE, NO_ENABLED_CHECKS, IDLE, RUNNING }
 
 data class NetworkUiSummary(
-    /** False until a real network snapshot has been measured. */
+    /** True after Android reports either a snapshot or the absence of a default network. */
     val contextKnown: Boolean = false,
     val transports: Set<NetworkTransport> = emptySet(),
     val validation: NetworkValidation = NetworkValidation.UNKNOWN,
+    val knownOffline: Boolean = false,
+    val ipFamilies: Set<IpFamily> = emptySet(),
+    val metered: Boolean? = null,
+    val cellular: CellularNetworkDetails? = null,
+) {
+    val vpn: Boolean?
+        get() = if (contextKnown && !knownOffline && transports.isNotEmpty()) {
+            NetworkTransport.VPN in transports
+        } else {
+            null
+        }
+}
+
+internal fun networkUiSummary(network: NetworkSnapshot?, knownOffline: Boolean = false): NetworkUiSummary = NetworkUiSummary(
+    contextKnown = network != null || knownOffline,
+    transports = network?.transports.orEmpty(),
+    validation = network?.validation ?: NetworkValidation.UNKNOWN,
+    knownOffline = network == null && knownOffline,
+    ipFamilies = network?.ipFamilies.orEmpty(),
+    metered = network?.metered,
+    cellular = network?.cellular,
 )
 
 data class ProfileUiSummary(

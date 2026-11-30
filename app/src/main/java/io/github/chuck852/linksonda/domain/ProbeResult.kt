@@ -15,12 +15,23 @@ value class NetworkId(val value: String) {
 enum class NetworkTransport { WIFI, CELLULAR, ETHERNET, VPN, OTHER }
 enum class NetworkValidation { UNKNOWN, VALIDATED, CAPTIVE_PORTAL, UNVALIDATED }
 
+@Serializable
 data class NetworkSnapshot(
     val id: NetworkId,
-    val capturedAt: Instant,
+    @Contextual val capturedAt: Instant,
     val transports: Set<NetworkTransport>,
     val ipFamilies: Set<IpFamily>,
     val validation: NetworkValidation,
+    val metered: Boolean? = null,
+    val cellular: CellularNetworkDetails? = null,
+)
+
+enum class CellularTechnology { GSM, GPRS, EDGE, UMTS, HSPA, CDMA, EVDO, LTE, NR, OTHER }
+
+@Serializable
+data class CellularNetworkDetails(
+    val operator: String? = null,
+    val technology: CellularTechnology? = null,
 )
 
 /** A missing network ID represents a slot with no active network. */
@@ -74,6 +85,7 @@ data class ProbeTiming(
 sealed interface ProbeResult {
     val context: ProbeContext
     @Contextual val recordedAt: Instant
+    val networkAtRun: NetworkSnapshot?
 
     @Serializable
     @SerialName("completed")
@@ -83,8 +95,12 @@ sealed interface ProbeResult {
         val timing: ProbeTiming,
         val outcome: ProbeOutcome,
         val observations: ProbeObservations = ProbeObservations(),
+        override val networkAtRun: NetworkSnapshot? = null,
     ) : ProbeResult {
-        init { require(context.networkId != null) }
+        init {
+            require(context.networkId != null)
+            require(networkAtRun == null || networkAtRun.id == context.networkId)
+        }
     }
 
     @Serializable
@@ -94,7 +110,10 @@ sealed interface ProbeResult {
         @Contextual override val recordedAt: Instant,
         val reason: SkipReason,
         @Contextual val nextAllowedAt: Instant? = null,
-    ) : ProbeResult
+        override val networkAtRun: NetworkSnapshot? = null,
+    ) : ProbeResult {
+        init { require(networkAtRun == null || networkAtRun.id == context.networkId) }
+    }
 }
 
 enum class ProbeStatus { UP, PENDING, DOWN, UNKNOWN }

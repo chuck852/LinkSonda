@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="network_context_current">Текущая сеть по умолчанию</string>
+    <string name="network_context_at_run">Сеть на момент проверки</string>
+    <string name="network_context_history_summary">Сеть на момент проверки: %1$s</string>
+    <string name="network_context_local_id">Локальный идентификатор сети</string>
+    <string name="network_context_captured_at">Время снимка сети</string>
+    <string name="network_context_unknown">Неизвестно</string>
+    <string name="network_context_transport_unknown">Транспорт неизвестен</string>
+    <string name="network_context_ip_families">Семейства назначенных IP-адресов</string>
+    <string name="network_context_vpn">VPN</string>
+    <string name="network_context_vpn_active">Активен</string>
+    <string name="network_context_vpn_inactive">Не активен</string>
+    <string name="network_context_metering">Учёт трафика</string>
+    <string name="network_context_metered">Трафик учитывается</string>
+    <string name="network_context_unmetered">Трафик не учитывается</string>
+    <string name="network_context_operator">Оператор мобильной сети</string>
+    <string name="network_context_technology">Технология мобильной передачи данных</string>
+    <string name="network_context_gsm">GSM</string>
+    <string name="network_context_gprs">GPRS</string>
+    <string name="network_context_edge">EDGE</string>
+    <string name="network_context_umts">UMTS</string>
+    <string name="network_context_hspa">HSPA</string>
+    <string name="network_context_cdma">CDMA</string>
+    <string name="network_context_evdo">EV-DO</string>
+    <string name="network_context_lte">LTE</string>
+    <string name="network_context_nr">5G (NR)</string>
+    <string name="network_context_other_technology">Другая технология</string>
+</resources>
