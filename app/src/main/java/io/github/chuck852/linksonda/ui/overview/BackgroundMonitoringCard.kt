@@ -19,7 +19,6 @@ import io.github.chuck852.linksonda.monitoring.MonitoringPhase
 import io.github.chuck852.linksonda.monitoring.MonitoringState
 import io.github.chuck852.linksonda.ui.checks.display
 import io.github.chuck852.linksonda.ui.checks.label
-import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 
 internal data class MonitoringActions(
@@ -42,8 +41,6 @@ internal fun BackgroundMonitoringCard(
             modifier = Modifier.padding(LinkSondaSpacing.large),
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
         ) {
-            SectionHeader(stringResource(R.string.monitoring_card_title))
-            Text(stringResource(phase.label()), style = MaterialTheme.typography.titleSmall)
             val unavailable = when {
                 !hasProfile -> R.string.monitoring_select_profile
                 !eligible || state.failure == MonitoringFailure.NO_ELIGIBLE_TARGETS -> R.string.monitoring_no_eligible
@@ -105,13 +102,4 @@ internal fun BackgroundMonitoringCard(
             }
         }
     }
-}
-
-private fun MonitoringPhase.label(): Int = when (this) {
-    MonitoringPhase.IDLE -> R.string.monitoring_phase_idle
-    MonitoringPhase.STARTING -> R.string.monitoring_phase_starting
-    MonitoringPhase.RUNNING -> R.string.monitoring_phase_running
-    MonitoringPhase.PAUSED -> R.string.monitoring_phase_paused
-    MonitoringPhase.STOPPING -> R.string.monitoring_phase_stopping
-    MonitoringPhase.INTERRUPTED -> R.string.monitoring_phase_interrupted
 }

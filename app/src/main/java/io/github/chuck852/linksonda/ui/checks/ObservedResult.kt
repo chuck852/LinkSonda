@@ -1,0 +1,65 @@
+package io.github.chuck852.linksonda.ui.checks
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.domain.FailureReason
+import io.github.chuck852.linksonda.domain.ProbeFreshness
+import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbeResult
+
+internal enum class ObservedResult(val label: Int) {
+    NO_RESPONSE(R.string.observed_no_response),
+    RESPONSE_ERROR(R.string.observed_response_error),
+    NOT_CHECKED(R.string.observed_not_checked),
+    ANSWERED(R.string.observed_answered),
+}
+
+internal val ProbeListItem.observedResult: ObservedResult
+    get() {
+        val completed = lastCompleted
+        return when {
+            !isEnabled || latestSkipped != null || completed == null || freshness != ProbeFreshness.FRESH ->
+                ObservedResult.NOT_CHECKED
+            else -> completed.observedResult
+        }
+    }
+
+internal val ProbeResult.Completed.observedResult: ObservedResult
+    get() = when {
+        observations.http?.let { it.statusCode >= 400 || it.bodyMarkerMatched == false } == true ->
+            ObservedResult.RESPONSE_ERROR
+        outcome == ProbeOutcome.Matched -> ObservedResult.ANSWERED
+        observations.http != null || observations.dns?.responseCode != null ||
+            (observations.icmp?.receivedReplies ?: 0) > 0 ->
+            ObservedResult.RESPONSE_ERROR
+        outcome is ProbeOutcome.Failed -> when (outcome.reason) {
+            FailureReason.UNEXPECTED_RESPONSE, FailureReason.UNEXPECTED_HTTP_STATUS,
+            FailureReason.UNEXPECTED_DNS_RESPONSE_CODE -> ObservedResult.RESPONSE_ERROR
+            else -> ObservedResult.NO_RESPONSE
+        }
+        else -> ObservedResult.NOT_CHECKED
+    }
+
+@Composable
+internal fun ProbeListItem.observedResultText(): String {
+    if (!isEnabled) return stringResource(R.string.probe_disabled)
+    latestSkipped?.let {
+        return stringResource(R.string.result_skipped, stringResource(it.reason.label()))
+    }
+    if (freshness == ProbeFreshness.STALE) return stringResource(R.string.last_result_stale)
+    return lastCompleted?.observedResultText() ?: stringResource(R.string.observed_not_checked)
+}
+
+@Composable
+internal fun ProbeResult.Completed.observedResultText(): String {
+    val category = observedResult
+    val label = stringResource(category.label)
+    val httpStatus = observations.http?.statusCode
+    if (httpStatus != null) return stringResource(R.string.observed_http_response, label, httpStatus)
+    val failure = outcome as? ProbeOutcome.Failed
+    if (failure != null && category == ObservedResult.NO_RESPONSE) {
+        return stringResource(R.string.observed_failure_reason, label, stringResource(failure.reason.label()))
+    }
+    return label
+}

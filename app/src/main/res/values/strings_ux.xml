@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="disclosure_expanded">Expanded</string>
+    <string name="disclosure_collapsed">Collapsed</string>
+    <string name="overview_measurement_point_android">This phone · %1$s</string>
+    <string name="overview_network_resources">Network diagnostics</string>
+    <string name="overview_approved_resources">Your approved HTTPS resources</string>
+    <string name="overview_check_network">Check network</string>
+    <string name="overview_run_resources">Check your resources</string>
+    <string name="overview_cancel_check">Cancel network check</string>
+    <string name="overview_monitoring_status_label">Confirmed monitoring status</string>
+    <string name="overview_monitoring_confirmed">Confirmed status · %1$s</string>
+    <string name="overview_result_count">%2$s (%1$d)</string>
+    <string name="observed_answered">Answered</string>
+    <string name="observed_response_error">Response with error</string>
+    <string name="observed_no_response">No response</string>
+    <string name="observed_not_checked">Not checked</string>
+    <string name="observed_http_response">%1$s · HTTP %2$d</string>
+    <string name="observed_failure_reason">%1$s · %2$s</string>
+    <string name="probe_details_measurements">Measurements</string>
+    <string name="profile_advanced_settings">Advanced settings</string>
+    <string name="profile_advanced_summary">%1$d s cycle · up to %2$d checks at once</string>
+    <string name="profile_advanced_has_errors">Review the highlighted fields</string>
+    <string name="profile_check_options">Options for %1$s</string>
+    <string name="settings_about_title">About LinkSonda</string>
+    <string name="settings_update_summary">%1$s · %2$s</string>
+    <plurals name="settings_approved_count">
+        <item quantity="one">%1$d approved request</item>
+        <item quantity="other">%1$d approved requests</item>
+    </plurals>
+    <string name="first_run_measurement_intro">See which resources answer from this phone. Results stay on this device.</string>
+    <string name="first_run_updates_short">Check GitHub Releases daily for a newer signed version.</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="disclosure_expanded">Развёрнуто</string>
+    <string name="disclosure_collapsed">Свёрнуто</string>
+    <string name="overview_measurement_point_android">Этот телефон · %1$s</string>
+    <string name="overview_network_resources">Диагностика сети</string>
+    <string name="overview_approved_resources">Ваши одобренные HTTPS-ресурсы</string>
+    <string name="overview_check_network">Проверить сеть</string>
+    <string name="overview_run_resources">Проверить свои ресурсы</string>
+    <string name="overview_cancel_check">Отменить проверку</string>
+    <string name="overview_monitoring_status_label">Подтверждённый статус мониторинга</string>
+    <string name="overview_monitoring_confirmed">Подтверждённый статус · %1$s</string>
+    <string name="overview_result_count">%2$s (%1$d)</string>
+    <string name="observed_answered">Ответ получен</string>
+    <string name="observed_response_error">Ответ с ошибкой</string>
+    <string name="observed_no_response">Нет ответа</string>
+    <string name="observed_not_checked">Не проверено</string>
+    <string name="observed_http_response">%1$s · HTTP %2$d</string>
+    <string name="observed_failure_reason">%1$s · %2$s</string>
+    <string name="probe_details_measurements">Измерения</string>
+    <string name="profile_advanced_settings">Расширенные настройки</string>
+    <string name="profile_advanced_summary">Цикл %1$d с · до %2$d проверок одновременно</string>
+    <string name="profile_advanced_has_errors">Проверьте выделенные поля</string>
+    <string name="profile_check_options">Действия для проверки «%1$s»</string>
+    <string name="settings_about_title">О LinkSonda</string>
+    <string name="settings_update_summary">%1$s · %2$s</string>
+    <plurals name="settings_approved_count">
+        <item quantity="one">%1$d одобренный запрос</item>
+        <item quantity="few">%1$d одобренных запроса</item>
+        <item quantity="many">%1$d одобренных запросов</item>
+        <item quantity="other">%1$d одобренных запроса</item>
+    </plurals>
+    <string name="first_run_measurement_intro">Узнайте, какие ресурсы отвечают с этого телефона. Результаты хранятся на устройстве.</string>
+    <string name="first_run_updates_short">Ежедневно проверять наличие новой подписанной версии в GitHub Releases.</string>
+</resources>

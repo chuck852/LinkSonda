@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,10 +24,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -34,7 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
@@ -42,18 +42,20 @@ import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.CellularTechnology
 import io.github.chuck852.linksonda.domain.NetworkTransport
 import io.github.chuck852.linksonda.domain.NetworkValidation
-import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeStatus
 import io.github.chuck852.linksonda.ui.components.DemoBanner
-import io.github.chuck852.linksonda.ui.components.EmptyState
+import io.github.chuck852.linksonda.ui.components.Disclosure
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
+import io.github.chuck852.linksonda.ui.checks.ObservedResult
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
+import io.github.chuck852.linksonda.ui.checks.observedResult
+import io.github.chuck852.linksonda.ui.checks.observedResultText
 import io.github.chuck852.linksonda.ui.checks.label
 import io.github.chuck852.linksonda.ui.theme.AggregateStatusBadge
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
 import io.github.chuck852.linksonda.ui.theme.LinkSondaTheme
-import io.github.chuck852.linksonda.ui.theme.ProbeLifecycleBadge
 import io.github.chuck852.linksonda.ui.theme.semanticTone
 
 @Composable
@@ -65,176 +67,173 @@ fun OverviewScreen(
     onOpenProfiles: (() -> Unit)? = null,
     monitoringContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onProbeClick: ((ProbeListItem) -> Unit)? = null,
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(LinkSondaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
-    ) {
-        if (state.isDemo) {
-            item { DemoBanner() }
-        }
-
-        item { ProfileResultsCard(state) }
-        if (!state.isDemo) {
-            item { CurrentNetworkCard(state.network) }
-        }
-        item { ProfileCard(state.activeProfile, onOpenProfiles) }
-        if (!state.isDemo && monitoringContent != null) {
-            item { monitoringContent() }
-        }
-
-        item { SectionHeader(stringResource(R.string.overview_groups_title)) }
-        if (state.groups.isEmpty()) {
-            item {
-                EmptyState(
-                    title = R.string.overview_groups_empty_title,
-                    body = if (state.activeProfile == null) {
-                        R.string.overview_groups_no_profile_body
-                    } else {
-                        R.string.overview_groups_empty_body
-                    },
-                )
-            }
-        } else {
-            items(state.groups, key = { it.id }) { group ->
-                GroupCard(
-                    group = group,
-                    probes = state.probesFor(group.id),
-                    isDemo = state.isDemo,
-                    onClick = { onGroupClick(group) },
-                )
-            }
-        }
-
-        item {
-            ManualCheckCard(
+    val resources = state.probes.filter { it.isEnabled }.sortedBy { it.observedResult.ordinal }
+    val (approved, network) = resources.partition { it.approvedResource }
+    Column(modifier = modifier.fillMaxSize()) {
+        if (state.activeProfile != null) {
+            ManualCheckAction(
                 state = state.manualCheck,
-                isDemo = state.isDemo,
+                approvedOnly = approved.isNotEmpty() && network.isEmpty(),
                 onRun = onRunManualCheck,
                 onCancel = onCancelManualCheck,
             )
         }
-        if (state.protocols.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.overview_protocol_results)) }
-            items(state.protocols, key = { it.protocol }) { protocol ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(stringResource(protocol.protocol.label()))
-                    AggregateStatusBadge(protocol.status, label = protocol.status.profileResultsLabel(false))
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(LinkSondaSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        ) {
+            if (state.isDemo) item("demo") { DemoBanner() }
+            item("summary") { CurrentReading(state, network.ifEmpty { approved }, onOpenProfiles) }
+
+            if (monitoringContent != null && !state.isDemo && state.activeProfile != null) {
+                item("monitoring") {
+                    Disclosure(
+                        title = stringResource(R.string.monitoring_card_title),
+                        summary = stringResource(state.monitoring.label()),
+                    ) {
+                        if (network.isNotEmpty()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.overview_monitoring_confirmed,
+                                    stringResource(requireNotNull(state.aggregateStatus.profileResultsLabel(false))),
+                                ),
+                                modifier = Modifier.padding(horizontal = LinkSondaSpacing.screen),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        monitoringContent()
+                    }
                 }
             }
-        }
-        if (state.diagnostics.isNotEmpty()) {
-            item { DiagnosticExplanations(state.diagnostics) }
+
+            if (state.isDemo) {
+                items(state.groups, key = { "demo-group:${it.id}" }) { group ->
+                    GroupCard(
+                        group = group,
+                        probes = state.probesFor(group.id),
+                        isDemo = true,
+                        onClick = { onGroupClick(group) },
+                    )
+                }
+            } else {
+                if (network.isNotEmpty()) {
+                    item("network-title") { SectionHeader(stringResource(R.string.overview_network_resources)) }
+                    items(network, key = { "resource:${it.id.value}" }) { probe ->
+                        ObservedResourceCard(probe, onProbeClick)
+                    }
+                }
+                if (approved.isNotEmpty()) {
+                    item("approved-title") { SectionHeader(stringResource(R.string.overview_approved_resources)) }
+                    items(approved, key = { "resource:${it.id.value}" }) { probe ->
+                        ObservedResourceCard(probe, onProbeClick)
+                    }
+                }
+                if (state.network.contextKnown && !state.network.knownOffline) {
+                    item("network-context") {
+                        Disclosure(title = stringResource(R.string.network_context_current)) {
+                            Column(
+                                modifier = Modifier.padding(LinkSondaSpacing.screen),
+                                verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+                            ) {
+                                NetworkContextValues(state.network)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ProfileResultsCard(state: OverviewUiState) {
+private fun CurrentReading(
+    state: OverviewUiState,
+    results: List<ProbeListItem>,
+    onOpenProfiles: (() -> Unit)?,
+) {
     Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.medium),
+            modifier = Modifier.padding(LinkSondaSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
         ) {
+            SectionHeader(state.activeProfile?.name ?: stringResource(R.string.overview_profile_none))
             Text(
-                text = stringResource(
-                    if (state.isDemo) R.string.overview_availability_title else R.string.overview_profile_results,
-                ),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            AggregateStatusBadge(
-                status = state.aggregateStatus,
-                label = state.aggregateStatus.profileResultsLabel(state.isDemo),
-            )
-            Text(
-                text = freshnessText(state),
+                stringResource(R.string.overview_measurement_point_android, networkText(state.network)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            LabeledValue(
-                label = stringResource(R.string.overview_monitoring_label),
-                value = stringResource(state.monitoring.label()),
-            )
             if (state.isDemo) {
-                LabeledValue(
-                    label = stringResource(R.string.overview_network_label),
-                    value = networkText(state.network),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurrentNetworkCard(network: NetworkUiSummary) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            SectionHeader(stringResource(R.string.network_context_current))
-            NetworkContextValues(network)
-        }
-    }
-}
-
-@Composable
-private fun ProfileCard(profile: ProfileUiSummary?, onOpenProfiles: (() -> Unit)?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
-        ) {
-            Text(
-                text = stringResource(R.string.overview_profile_title),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = profile?.name ?: stringResource(R.string.overview_profile_none),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (profile != null) {
+                AggregateStatusBadge(state.aggregateStatus)
+                Text(freshnessText(state), style = MaterialTheme.typography.bodyMedium)
+            } else if (state.activeProfile != null) {
+                val age = state.lastObservationAge
                 Text(
-                    text = stringResource(R.string.overview_profile_schedule, profile.intervalSeconds),
+                    text = when {
+                        age == null -> stringResource(R.string.overview_freshness_missing)
+                        results.none { it.freshness == ProbeFreshness.FRESH } ->
+                            stringResource(R.string.overview_freshness_stale_updated, age)
+                        else -> stringResource(R.string.overview_freshness_updated, age)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (results.isNotEmpty()) {
+                    val counts = results.groupingBy { it.observedResult }.eachCount()
+                    val summary = ObservedResult.entries.mapNotNull { result ->
+                        counts[result]?.let {
+                            stringResource(R.string.overview_result_count, it, stringResource(result.label))
+                        }
+                    }
+                    Text(summary.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+                }
+                if (state.manualCheck == ManualCheckState.NO_ENABLED_CHECKS) {
+                    Text(stringResource(R.string.overview_manual_no_enabled_checks))
+                }
             } else if (onOpenProfiles != null) {
-                Text(
-                    text = stringResource(R.string.overview_profile_none_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(onClick = onOpenProfiles) {
+                Button(
+                    onClick = onOpenProfiles,
+                    modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
+                ) {
                     Text(stringResource(R.string.overview_profile_manage))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ObservedResourceCard(probe: ProbeListItem, onProbeClick: ((ProbeListItem) -> Unit)?) {
+    Card(
+        onClick = { onProbeClick?.invoke(probe) },
+        enabled = onProbeClick != null,
+        modifier = Modifier.fillMaxWidth().heightIn(min = LinkSondaSpacing.minTouchTarget),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = LinkSondaSpacing.screen, vertical = LinkSondaSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
+        ) {
+            Text(probe.config.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = probe.observedResultText(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = when (probe.observedResult) {
+                    ObservedResult.NO_RESPONSE -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Text(
+                text = stringResource(
+                    R.string.profile_check_detail, stringResource(probe.protocol.label()), probe.groupName,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -343,74 +342,37 @@ private fun AvailabilityBar(statuses: List<ProbeStatus>, totalProbes: Int) {
 }
 
 @Composable
-private fun ManualCheckCard(
+private fun ManualCheckAction(
     state: ManualCheckState,
-    isDemo: Boolean,
+    approvedOnly: Boolean,
     onRun: (() -> Unit)?,
     onCancel: (() -> Unit)?,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    val isRunning = state == ManualCheckState.RUNNING
+    val onClick = if (isRunning) onCancel else onRun
+    val label = when {
+        isRunning -> R.string.overview_cancel_check
+        approvedOnly -> R.string.overview_run_resources
+        else -> R.string.overview_check_network
+    }
+    Button(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LinkSondaSpacing.screen)
+            .heightIn(min = LinkSondaSpacing.minTouchTarget)
+            .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        Column(
-            modifier = Modifier.padding(LinkSondaSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-        ) {
-            Text(
-                text = stringResource(R.string.overview_manual_title),
-                style = MaterialTheme.typography.titleMedium,
+        if (!isRunning) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
-            Text(
-                text = stringResource(
-                    when (state) {
-                        ManualCheckState.UNAVAILABLE -> R.string.overview_manual_unavailable
-                        ManualCheckState.NO_ENABLED_CHECKS -> R.string.overview_manual_no_enabled_checks
-                        ManualCheckState.IDLE, ManualCheckState.RUNNING -> R.string.overview_manual_body
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state == ManualCheckState.RUNNING) {
-                ProbeLifecycleBadge(lifecycle = ProbeLifecycle.RUNNING)
-                Text(
-                    text = stringResource(R.string.overview_manual_running),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isDemo && state == ManualCheckState.IDLE) {
-                Text(
-                    text = stringResource(R.string.overview_manual_demo),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val isRunning = state == ManualCheckState.RUNNING
-            val onClick = if (isRunning) onCancel else onRun
-            Button(
-                onClick = { onClick?.invoke() },
-                enabled = onClick != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (!isRunning) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.size(LinkSondaSpacing.small))
-                }
-                Text(
-                    stringResource(
-                        if (isRunning) R.string.action_cancel else R.string.action_run_check,
-                    ),
-                )
-            }
+            Spacer(Modifier.size(LinkSondaSpacing.small))
         }
+        Text(stringResource(label))
     }
 }
 
@@ -496,6 +458,10 @@ private fun OverviewMonitoring.label(): Int = when (this) {
     OverviewMonitoring.NOT_CONFIGURED -> R.string.overview_monitoring_not_configured
     OverviewMonitoring.RUNNING -> R.string.overview_monitoring_running
     OverviewMonitoring.PAUSED -> R.string.overview_monitoring_paused
+    OverviewMonitoring.STOPPED -> R.string.monitoring_phase_idle
+    OverviewMonitoring.STARTING -> R.string.monitoring_phase_starting
+    OverviewMonitoring.STOPPING -> R.string.monitoring_phase_stopping
+    OverviewMonitoring.INTERRUPTED -> R.string.monitoring_phase_interrupted
 }
 
 private fun NetworkTransport.label(): Int = when (this) {

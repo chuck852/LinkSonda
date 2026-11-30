@@ -163,6 +163,11 @@ internal fun LinkSondaApp(
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
+    val approvedResourceIds = remember(activeStoredProfile, approvedHttpsKeys, httpsApprovalTarget) {
+        activeStoredProfile?.preset?.probes.orEmpty().mapNotNull { config ->
+            config.id.takeIf { httpsApprovalTarget(config)?.targetKey?.let(approvedHttpsKeys::contains) == true }
+        }.toSet()
+    }
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
             delay(5_000)
@@ -179,7 +184,9 @@ internal fun LinkSondaApp(
         currentNetwork,
         networkKnownOffline,
         monitoringState?.phase,
+        monitoringEligible,
         profileStatus,
+        approvedResourceIds,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -194,10 +201,18 @@ internal fun LinkSondaApp(
                 profileStatus,
                 networkKnownOffline,
                 executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
+                approvedResourceIds,
             )?.copy(monitoring = when (monitoringState?.phase) {
                 MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
                 MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
-                else -> OverviewMonitoring.NOT_CONFIGURED
+                MonitoringPhase.STARTING -> OverviewMonitoring.STARTING
+                MonitoringPhase.STOPPING -> OverviewMonitoring.STOPPING
+                MonitoringPhase.INTERRUPTED -> OverviewMonitoring.INTERRUPTED
+                MonitoringPhase.IDLE, null -> if (monitoringEligible) {
+                    OverviewMonitoring.STOPPED
+                } else {
+                    OverviewMonitoring.NOT_CONFIGURED
+                }
             }) ?: OverviewUiState.Empty.copy(network = networkUiSummary(currentNetwork, networkKnownOffline))
         }
     }
@@ -654,6 +669,7 @@ internal fun LinkSondaApp(
                             onRunManualCheck = onRunManualCheck,
                             onCancelManualCheck = onCancelManualCheck,
                             onOpenProfiles = openProfiles,
+                            onProbeClick = { navigation = navigation.openProbeDetails(it.id.value) },
                             monitoringContent = if (monitoringState != null && monitoringActions != null) {
                                 {
                                     BackgroundMonitoringCard(

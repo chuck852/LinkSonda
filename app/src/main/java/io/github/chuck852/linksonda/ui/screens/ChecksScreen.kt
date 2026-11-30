@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,11 +53,14 @@ import io.github.chuck852.linksonda.ui.checks.ChecksStatusFilter
 import io.github.chuck852.linksonda.ui.checks.CheckStatusBadges
 import io.github.chuck852.linksonda.ui.checks.FreshnessBadge
 import io.github.chuck852.linksonda.ui.checks.OutcomeBadge
+import io.github.chuck852.linksonda.ui.checks.ObservedResult
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 import io.github.chuck852.linksonda.ui.checks.applyFilters
 import io.github.chuck852.linksonda.ui.checks.display
 import io.github.chuck852.linksonda.ui.checks.label
+import io.github.chuck852.linksonda.ui.checks.observedResult
+import io.github.chuck852.linksonda.ui.checks.observedResultText
 import io.github.chuck852.linksonda.ui.components.DemoBanner
 import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.overview.GroupUiSummary
@@ -75,7 +79,10 @@ fun ChecksScreen(
     onOpenProfiles: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val filtered = remember(state.probes, filters) { state.probes.applyFilters(filters) }
+    val filtered = remember(state.probes, state.isDemo, filters) {
+        val matches = state.probes.applyFilters(filters, observedResults = !state.isDemo)
+        if (state.isDemo) matches else matches.sortedBy { it.observedResult.ordinal }
+    }
     val groups = state.groups
 
     LazyColumn(
@@ -355,6 +362,7 @@ private fun ProbeRow(
 ) {
     Card(
         onClick = onClick,
+        modifier = Modifier.heightIn(min = LinkSondaSpacing.minTouchTarget),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -370,15 +378,30 @@ private fun ProbeRow(
                 text = probe.config.name,
                 style = MaterialTheme.typography.titleMedium,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
-            ) {
-                CheckStatusBadges(probe, isDemo)
-                if (probe.freshness != io.github.chuck852.linksonda.domain.ProbeFreshness.FRESH) {
-                    FreshnessBadge(freshness = probe.freshness, describeResult = !isDemo)
+            if (isDemo) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.extraSmall),
+                ) {
+                    CheckStatusBadges(probe, isDemo = true)
+                    if (probe.freshness != io.github.chuck852.linksonda.domain.ProbeFreshness.FRESH) {
+                        FreshnessBadge(freshness = probe.freshness)
+                    }
+                    OutcomeBadge(item = probe, showMatchedAndFailed = false)
+                    if (probe.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
+                        ProbeLifecycleBadge(lifecycle = probe.state.lifecycle)
+                    }
                 }
-                OutcomeBadge(item = probe, showMatchedAndFailed = !isDemo)
+            } else {
+                Text(
+                    text = probe.observedResultText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (probe.observedResult == ObservedResult.NO_RESPONSE) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
                 if (probe.state.lifecycle != io.github.chuck852.linksonda.domain.ProbeLifecycle.IDLE) {
                     ProbeLifecycleBadge(lifecycle = probe.state.lifecycle)
                 }
@@ -396,7 +419,7 @@ private fun ProbeRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            ProbeDetailLine(probe)
+            if (isDemo) ProbeDetailLine(probe)
         }
     }
 }
@@ -470,9 +493,9 @@ private fun DetailText(
 
 private fun ChecksStatusFilter.label(isDemo: Boolean): Int = when (this) {
     ChecksStatusFilter.ALL -> R.string.checks_filter_all
-    ChecksStatusFilter.UP -> if (isDemo) R.string.status_up else R.string.result_matched
-    ChecksStatusFilter.PENDING -> if (isDemo) R.string.status_pending else R.string.outcomes_non_conclusive
-    ChecksStatusFilter.DOWN -> if (isDemo) R.string.status_down else R.string.outcome_failed
-    ChecksStatusFilter.UNKNOWN -> if (isDemo) R.string.status_unknown else R.string.checks_filter_no_completed_result
+    ChecksStatusFilter.UP -> if (isDemo) R.string.status_up else ObservedResult.ANSWERED.label
+    ChecksStatusFilter.PENDING -> if (isDemo) R.string.status_pending else ObservedResult.RESPONSE_ERROR.label
+    ChecksStatusFilter.DOWN -> if (isDemo) R.string.status_down else ObservedResult.NO_RESPONSE.label
+    ChecksStatusFilter.UNKNOWN -> if (isDemo) R.string.status_unknown else ObservedResult.NOT_CHECKED.label
     ChecksStatusFilter.STALE -> R.string.freshness_stale
 }

@@ -1,9 +1,7 @@
 package io.github.chuck852.linksonda.ui.profiles
 
-import io.github.chuck852.linksonda.domain.DiagnosticProbe
 import io.github.chuck852.linksonda.domain.ProbeAvailability
 import io.github.chuck852.linksonda.domain.aggregateProbeAvailability
-import io.github.chuck852.linksonda.domain.explainProbeDiagnostics
 import io.github.chuck852.linksonda.domain.reduceProbeStatus
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.NetworkId
@@ -45,6 +43,7 @@ fun MonitoringProfile.toOverviewUiState(
     statusHistory: ProfileStatusHistory? = null,
     networkKnownOffline: Boolean = false,
     manualRunning: Set<ProbeKey> = emptySet(),
+    approvedResourceIds: Set<ProbeId> = emptySet(),
 ): OverviewUiState {
     val reductions = statusHistory?.takeIf { it.profileId == id && it.networkId == network?.id }
         ?.reductions.orEmpty()
@@ -80,6 +79,8 @@ fun MonitoringProfile.toOverviewUiState(
                 groupId = id,
                 groupName = name,
                 isEnabled = enabled,
+                measurement = if (raw.lastCompleted != null || raw.lastSkipped != null) raw else reduction?.state ?: raw,
+                approvedResource = config.id in approvedResourceIds,
             )
         }
         groups += groupSummary(id, name, items)
@@ -91,8 +92,9 @@ fun MonitoringProfile.toOverviewUiState(
     }
     addGroup(UNGROUPED_GROUP_ID, ungroupedGroupName, preset.probes.filterNot { it.id in assigned })
 
-    val profileSummary = aggregateProbeAvailability(probes.map { it.availability() })
-    val lastUpdatedSecondsAgo = probes.asSequence().filter { it.isEnabled }
+    val networkProbes = probes.filterNot { it.approvedResource }
+    val profileSummary = aggregateProbeAvailability(networkProbes.map { it.availability() })
+    val lastUpdatedSecondsAgo = networkProbes.asSequence().filter { it.isEnabled }
         .mapNotNull { reductions[it.key]?.lastEvidenceAt }.maxOrNull()?.let {
             java.time.Duration.between(it, now).seconds.coerceAtLeast(0)
         }
@@ -100,16 +102,13 @@ fun MonitoringProfile.toOverviewUiState(
         val summary = aggregateProbeAvailability(items.map { it.availability() })
         ProtocolUiSummary(protocol, summary.status, summary.enabledCount)
     }.filter { it.enabledProbes > 0 }
-    val diagnostics = explainProbeDiagnostics(
-        network,
-        probes.filter { it.isEnabled }.map { probe ->
-            val raw = reductions[probe.key]?.state?.lastCompleted?.takeIf {
-                ageOf(it.recordedAt, now, freshFor) == ProbeFreshness.FRESH
-            }
-            DiagnosticProbe(probe.config, probe.groupName, raw, probe.confirmedStatus)
-        },
-        now,
-    )
+    val visibleNetworkProbes = networkProbes.filter { it.isEnabled }
+    val lastObservedAt = visibleNetworkProbes.ifEmpty { probes.filter { it.isEnabled } }.asSequence()
+        .mapNotNull { it.lastCompleted?.recordedAt }
+        .maxOrNull()
+    val lastObservationAge = lastObservedAt?.let {
+        java.time.Duration.between(it, now).seconds.coerceAtLeast(0)
+    }
     return OverviewUiState(
         aggregateStatus = profileSummary.status,
         freshness = when (profileSummary.evidenceFreshness) {
@@ -118,6 +117,7 @@ fun MonitoringProfile.toOverviewUiState(
             ProbeFreshness.STALE -> OverviewFreshness.STALE
         },
         lastUpdatedSecondsAgo = lastUpdatedSecondsAgo,
+        lastObservationAge = lastObservationAge,
         monitoring = OverviewMonitoring.NOT_CONFIGURED,
         network = networkUiSummary(network, networkKnownOffline),
         activeProfile = ProfileUiSummary(
@@ -127,11 +127,10 @@ fun MonitoringProfile.toOverviewUiState(
         ),
         groups = groups,
         protocols = protocols,
-        diagnostics = diagnostics,
         probes = probes,
         manualCheck = when {
             manualRunning.any(activeRunning::contains) -> ManualCheckState.RUNNING
-            profileSummary.enabledCount == 0 -> ManualCheckState.NO_ENABLED_CHECKS
+            probes.none { it.isEnabled } -> ManualCheckState.NO_ENABLED_CHECKS
             else -> ManualCheckState.IDLE
         },
         isDemo = false,

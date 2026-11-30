@@ -1,5 +1,7 @@
 package io.github.chuck852.linksonda.ui.checks
 
+import io.github.chuck852.linksonda.domain.FailureReason
+import io.github.chuck852.linksonda.domain.HttpObservation
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeContext
@@ -7,6 +9,7 @@ import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeId
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeLifecycle
+import io.github.chuck852.linksonda.domain.ProbeObservations
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
@@ -114,6 +117,55 @@ class ProbeListItemTest {
 
         assertNotNull(item.latestSkipped)
         assertEquals(newerSkip, item.latestSkipped)
+        assertEquals(ObservedResult.NOT_CHECKED, item.observedResult)
+    }
+
+    @Test
+    fun receivedHttpErrorsAndContentMismatchAreSeparateFromNoTransportResponse() {
+        val timeout = ProbeResult.Completed(
+            context = ProbeContext(config(ProbeRevision(1)).key, networkId),
+            recordedAt = recordedAt,
+            timing = ProbeTiming(20.milliseconds),
+            outcome = ProbeOutcome.Failed(FailureReason.TIMEOUT),
+        )
+        val httpError = timeout.copy(
+            outcome = ProbeOutcome.Failed(FailureReason.UNEXPECTED_HTTP_STATUS),
+            observations = ProbeObservations(http = HttpObservation(statusCode = 503)),
+        )
+        val contentMismatch = timeout.copy(
+            outcome = ProbeOutcome.Failed(FailureReason.UNEXPECTED_RESPONSE),
+            observations = ProbeObservations(http = HttpObservation(statusCode = 200, bodyMarkerMatched = false)),
+        )
+
+        assertEquals(ObservedResult.NO_RESPONSE, timeout.observedResult)
+        assertEquals(ObservedResult.RESPONSE_ERROR, httpError.observedResult)
+        assertEquals(ObservedResult.RESPONSE_ERROR, contentMismatch.observedResult)
+    }
+
+    @Test
+    fun observedChecksFilterUsesTheFreshMeasurementWhileConfirmedStatusStaysSeparate() {
+        val config = config(ProbeRevision(1))
+        val confirmed = state(ProbeRevision(1))
+        val completed = ProbeResult.Completed(
+            context = confirmed.context,
+            recordedAt = recordedAt,
+            timing = ProbeTiming(20.milliseconds),
+            outcome = ProbeOutcome.Matched,
+        )
+        val item = ProbeListItem(
+            config = config,
+            state = confirmed,
+            groupId = "global",
+            groupName = "Global services",
+            measurement = confirmed.copy(freshness = ProbeFreshness.FRESH, lastCompleted = completed),
+        )
+        val answered = ChecksFilterState(status = ChecksStatusFilter.UP)
+
+        assertEquals(ProbeStatus.UNKNOWN, item.status)
+        assertEquals(listOf(item), listOf(item).applyFilters(answered, observedResults = true))
+        val stale = item.copy(measurement = item.measurement.copy(freshness = ProbeFreshness.STALE))
+        assertEquals(ObservedResult.NOT_CHECKED, stale.observedResult)
+        assertEquals(emptyList<ProbeListItem>(), listOf(stale).applyFilters(answered, observedResults = true))
     }
 
     @Test
