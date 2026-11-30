@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         IncidentEntity::class,
         ProbeStatusEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -34,6 +34,18 @@ abstract class LinkSondaDatabase : RoomDatabase() {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE profile_probes ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE probe_results ADD COLUMN diagnostic_session_id TEXT")
+                db.execSQL("ALTER TABLE probe_results ADD COLUMN measurement_origin TEXT")
+                db.execSQL("ALTER TABLE probe_results ADD COLUMN measurement_point_id TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_probe_results_diagnostic_session_id_measurement_origin_measurement_point_id` " +
+                        "ON `probe_results` (`diagnostic_session_id`, `measurement_origin`, `measurement_point_id`)",
+                )
             }
         }
 

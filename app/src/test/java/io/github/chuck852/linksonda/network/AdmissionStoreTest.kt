@@ -80,6 +80,32 @@ class AdmissionStoreTest {
     }
 
     @Test
+    fun versionOneKeepsItsChargesAndCooldownWhenTheLedgerIsUpdated() = runBlocking {
+        val path = file()
+        val epoch = Instant.parse("2026-11-30T09:00:00Z")
+        val now = epoch.toEpochMilli()
+        val until = epoch.plusSeconds(300).toEpochMilli()
+        path.writeText(
+            """{"version":1,"attempts":{"global:":[$now]},"reservations":[{"id":"legacy","scopes":["global:"],"createdAt":$now,"committedAt":$now}],"cooldowns":{"global:":$until}}""",
+        )
+        val ledger = FileAdmissionStore(path)
+        val before = ledger.snapshot()
+        assertFalse(before.corrupted)
+        assertEquals(1, before.count(GLOBAL_ADMISSION_SCOPE, Instant.MIN))
+        assertEquals(null, before.reservations.single().scopeId)
+        assertEquals(before.cooldowns[GLOBAL_ADMISSION_SCOPE], epoch.plusSeconds(300))
+
+        ledger.update { state ->
+            AdmissionUpdate(state.copy(transfers = mapOf("test" to AdmissionTransfer(epoch, 16, 128))), Unit)
+        }
+        val reopened = FileAdmissionStore(path).snapshot()
+        assertEquals(before.attempts, reopened.attempts)
+        assertEquals(before.reservations, reopened.reservations)
+        assertEquals(before.cooldowns, reopened.cooldowns)
+        assertEquals(128L, reopened.transfers.getValue("test").receivedBytes)
+    }
+
+    @Test
     fun parseableButIncompleteFileIsAlsoCorrupt() = runBlocking {
         val path = file()
         path.writeText("{}")

@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.monitoring
 
+import io.github.chuck852.linksonda.domain.DiagnosticSession
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeOutcome
@@ -8,6 +9,8 @@ import io.github.chuck852.linksonda.domain.ProfileDefaults
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
+import io.github.chuck852.linksonda.network.AdmissionSeries
+import io.github.chuck852.linksonda.network.AdmissionSeriesKind
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 
 internal data class MonitoringNetwork(val sessionId: String? = null, val knownOffline: Boolean = false)
 
@@ -42,6 +46,8 @@ internal class MonitoringScheduler(
     private val isApproved: (ProbeConfig) -> Boolean,
     private val runProbe: suspend (ProfileId, ProbeConfig, String) -> ProbeResult?,
     private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val openDiagnosticSession: ((MonitoringProfile, String) -> DiagnosticSession?)? = null,
+    private val runDiagnosticProbe: (suspend (ProfileId, ProbeConfig, String, DiagnosticSession) -> ProbeResult?)? = null,
 ) {
     suspend fun hasEligible(profileId: ProfileId): Boolean =
         loadProfile(profileId)?.let { eligibleProbes(it).isNotEmpty() } == true
@@ -113,7 +119,9 @@ internal class MonitoringScheduler(
                 addSkipped(progress, 1)
                 continue
             }
-            runCycle(profile, approved, expectedSession, network, interval, startedAt, progress)
+            withContext(AdmissionSeries(AdmissionSeriesKind.PERIODIC)) {
+                runCycle(profile, approved, expectedSession, network, interval, startedAt, progress)
+            }
         }
     }
 
@@ -126,6 +134,7 @@ internal class MonitoringScheduler(
         startedAt: Long,
         progress: MutableStateFlow<MonitoringProgress>,
     ) = coroutineScope {
+        val diagnostic = openDiagnosticSession?.let { open -> open(profile, expectedSession) ?: return@coroutineScope }
         val queue = Channel<ProbeConfig>(Channel.RENDEZVOUS)
         fun isCurrentCycle() = network.value.sessionId == expectedSession && elapsedMillis() - startedAt < interval
         launch {
@@ -149,7 +158,11 @@ internal class MonitoringScheduler(
                     if (config.id in saved.disabledProbeIds || saved.schedule != profile.schedule ||
                         !isApproved(config) || !isCurrentCycle()
                     ) continue
-                    val result = runProbe(profile.id, config, expectedSession) ?: continue
+                    val result = if (diagnostic != null && runDiagnosticProbe != null) {
+                        runDiagnosticProbe.invoke(profile.id, config, expectedSession, diagnostic)
+                    } else {
+                        runProbe(profile.id, config, expectedSession)
+                    } ?: continue
                     if (network.value.sessionId == expectedSession) recordProgress(progress, result)
                 }
             }

@@ -101,11 +101,8 @@ class ProbeAdmissionIntegrationTest {
         val skipped = second.result as ProbeResult.Skipped
         assertEquals(SkipReason.COOLDOWN, skipped.reason)
         assertEquals(fixedNow.plusSeconds(300), skipped.nextAllowedAt)
-        assertEquals(2, runner.calls)
-        assertEquals(
-            AdmissionDecision.Denied(SkipReason.COOLDOWN, fixedNow.plusSeconds(300)),
-            runner.decisions.last(),
-        )
+        assertEquals(1, runner.calls)
+        assertEquals(3, runner.decisions.size)
         assertEquals(3, store.snapshot().count(GLOBAL_ADMISSION_SCOPE, Instant.MIN))
     }
 

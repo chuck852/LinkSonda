@@ -29,6 +29,7 @@ import io.github.chuck852.linksonda.settings.SettingsStore
 import io.github.chuck852.linksonda.settings.applySystemAppLanguage
 import io.github.chuck852.linksonda.settings.withAppLanguage
 import io.github.chuck852.linksonda.ui.LinkSondaApp
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorActions
 import io.github.chuck852.linksonda.ui.checks.ProbeTestOutcome
 import io.github.chuck852.linksonda.ui.execution.ProbeExecutionActions
 import io.github.chuck852.linksonda.ui.execution.ProbeExecutionViewModel
@@ -206,6 +207,7 @@ class MainActivity : ComponentActivity() {
                 profileStatus = currentStatus,
                 recentHistory = recentHistory,
                 executionActions = executionActions,
+                editorActions = remember(application) { ProbeEditorActions(assess = application::assessProbe) },
                 onSetProbeEnabled = application.profileRepository::setProbeEnabled,
                 onSaveProfile = { profile ->
                     try {

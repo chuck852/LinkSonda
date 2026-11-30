@@ -32,4 +32,6 @@
     </plurals>
     <string name="first_run_measurement_intro">Узнайте, какие ресурсы отвечают с этого телефона. Результаты хранятся на устройстве.</string>
     <string name="first_run_updates_short">Ежедневно проверять наличие новой подписанной версии в GitHub Releases.</string>
+    <string name="detail_remote_peer">IP соединения</string>
+    <string name="detail_proxy_peer">IP прокси</string>
 </resources>

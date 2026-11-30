@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.domain.FailureReason
+import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeResult
@@ -27,6 +28,9 @@ internal val ProbeListItem.observedResult: ObservedResult
 
 internal val ProbeResult.Completed.observedResult: ObservedResult
     get() = when {
+        diagnosticFacts?.interruption != null -> ObservedResult.NOT_CHECKED
+        outcome is ProbeOutcome.Inconclusive && outcome.reason != InconclusiveReason.BACKGROUND_REDIRECT_BLOCKED ->
+            ObservedResult.NOT_CHECKED
         observations.http?.let { it.statusCode >= 400 || it.bodyMarkerMatched == false } == true ->
             ObservedResult.RESPONSE_ERROR
         outcome == ProbeOutcome.Matched -> ObservedResult.ANSWERED
@@ -56,7 +60,7 @@ internal fun ProbeResult.Completed.observedResultText(): String {
     val category = observedResult
     val label = stringResource(category.label)
     val httpStatus = observations.http?.statusCode
-    if (httpStatus != null) return stringResource(R.string.observed_http_response, label, httpStatus)
+    if (httpStatus != null && category != ObservedResult.NOT_CHECKED) return stringResource(R.string.observed_http_response, label, httpStatus)
     val failure = outcome as? ProbeOutcome.Failed
     if (failure != null && category == ObservedResult.NO_RESPONSE) {
         return stringResource(R.string.observed_failure_reason, label, stringResource(failure.reason.label()))

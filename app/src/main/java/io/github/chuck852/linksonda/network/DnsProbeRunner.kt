@@ -2,6 +2,15 @@ package io.github.chuck852.linksonda.network
 
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.DnsExpectation
+import io.github.chuck852.linksonda.domain.DiagnosticGap
+import io.github.chuck852.linksonda.domain.DiagnosticRecorder
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DiagnosticStage
+import io.github.chuck852.linksonda.domain.DnsAnswerFact
+import io.github.chuck852.linksonda.domain.DnsFact
+import io.github.chuck852.linksonda.domain.PeerTransport
+import io.github.chuck852.linksonda.domain.StageOutcome
+import io.github.chuck852.linksonda.domain.TransferLayer
 import io.github.chuck852.linksonda.domain.DnsObservation
 import io.github.chuck852.linksonda.domain.DnsQuestion
 import io.github.chuck852.linksonda.domain.DnsTransport
@@ -107,14 +116,8 @@ internal class DnsProbeRunner internal constructor(
         phases: MutableMap<ProbePhase, Duration>,
     ): ProbeResult {
         val question = probe.question
-        val family = when (question.recordType) {
-            A -> IpFamily.IPV4
-            AAAA -> IpFamily.IPV6
-            else -> return skipped(request, SkipReason.UNSUPPORTED)
-        }
-        if (probe.expected.responseCode != 0) {
-            return skipped(request, SkipReason.UNSUPPORTED)
-        }
+        val family = probe.systemResolverFamily()
+            ?: return skipped(request, SkipReason.UNSUPPORTED)
 
         val host = normalizeDnsName(question.name)
             ?: return completed(request, startNanos, phases, ProbeOutcome.Failed(FailureReason.DNS))
@@ -166,6 +169,16 @@ internal class DnsProbeRunner internal constructor(
         record(phases, ProbePhase.DNS, dnsStart)
 
         val matching = addresses.filter { it.family() == family }
+        request.diagnostics.systemResolution(host, matching)
+        request.diagnostics.dns(
+            DnsFact(
+                question = question,
+                source = DiagnosticSource.SYSTEM_RESOLVER,
+                via = ProbeProtocol.DNS_SYSTEM,
+                answers = matching.take(64).map { DnsAnswerFact(host, question.recordType, it.observedIp()) },
+                gap = if (matching.size > 64) DiagnosticGap.PARTIAL_CAPTURE else DiagnosticGap.API_UNAVAILABLE,
+            ),
+        )
         if (matching.isEmpty()) {
             return completed(request, startNanos, phases, ProbeOutcome.Failed(FailureReason.DNS))
         }
@@ -266,6 +279,7 @@ internal class DnsProbeRunner internal constructor(
                     )
                 }
                 record(phases, ProbePhase.DNS, dnsStart)
+                request.diagnostics.systemResolution(resolverHost, resolved)
                 val matching = resolved
                     .filter { it.matches(probe.resolver.family) }
                     .sortedBy { it.family() !in request.network.ipFamilies }
@@ -302,6 +316,7 @@ internal class DnsProbeRunner internal constructor(
                     resolverKey = resolverKey,
                     admission = admission,
                     phases = phases,
+                    diagnostics = request.diagnostics,
                     deadlineNanos = deadlineNanos,
                     onObservation = onObservation,
                 )
@@ -314,6 +329,7 @@ internal class DnsProbeRunner internal constructor(
                     resolverKey = resolverKey,
                     admission = admission,
                     phases = phases,
+                    diagnostics = request.diagnostics,
                     deadlineNanos = deadlineNanos,
                     fallback = null,
                 )
@@ -362,6 +378,7 @@ internal class DnsProbeRunner internal constructor(
         resolverKey: String,
         admission: ProbeAdmission,
         phases: MutableMap<ProbePhase, Duration>,
+        diagnostics: DiagnosticRecorder,
         deadlineNanos: Long,
         onObservation: (DnsObservation) -> Unit,
     ): DirectAttempt {
@@ -396,24 +413,29 @@ internal class DnsProbeRunner internal constructor(
             val query = DnsWire.query(random.nextInt(0x10000), question)
             val dnsStart = System.nanoTime()
             val response = try {
-                exchangeUdp(socket, query)
+                exchangeUdp(socket, query, diagnostics)
             } catch (cancelled: CancellationException) {
                 record(phases, ProbePhase.DNS, dnsStart)
                 throw cancelled
             } catch (error: Exception) {
                 record(phases, ProbePhase.DNS, dnsStart)
-                return DirectAttempt.Done(classifyDnsIo(error), retryable = true)
+                val outcome = classifyDnsIo(error)
+                diagnostics.stageFailure(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, outcome)
+                return DirectAttempt.Done(outcome, retryable = true)
             }
             record(phases, ProbePhase.DNS, dnsStart)
 
             val message = try {
                 DnsWire.parseResponse(response, expectedId = queryId(query), expected = question)
             } catch (error: MalformedDnsResponseException) {
+                diagnostics.stage(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, StageOutcome.RESPONSE)
                 return DirectAttempt.Done(
                     ProbeOutcome.Failed(FailureReason.UNEXPECTED_RESPONSE),
                     retryable = true,
                 )
             }
+            diagnostics.stage(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, StageOutcome.RESPONSE)
+            diagnostics.dns(message.facts.copy(via = ProbeProtocol.DNS_UDP))
             if (message.truncated) {
                 socket.closeQuietly()
                 val fallbackObservation = DnsObservation(
@@ -431,6 +453,7 @@ internal class DnsProbeRunner internal constructor(
                     resolverKey = resolverKey,
                     admission = admission,
                     phases = phases,
+                    diagnostics = diagnostics,
                     deadlineNanos = deadlineNanos,
                     fallback = fallbackObservation,
                 )
@@ -450,6 +473,7 @@ internal class DnsProbeRunner internal constructor(
         resolverKey: String,
         admission: ProbeAdmission,
         phases: MutableMap<ProbePhase, Duration>,
+        diagnostics: DiagnosticRecorder,
         deadlineNanos: Long,
         fallback: DnsObservation?,
     ): DirectAttempt {
@@ -486,33 +510,42 @@ internal class DnsProbeRunner internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 record(phases, ProbePhase.TCP_CONNECT, connectStart)
-                return DirectAttempt.Done(classifyConnectFailure(error), fallback, retryable = true)
+                val outcome = classifyConnectFailure(error)
+                diagnostics.stageFailure(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, outcome)
+                return DirectAttempt.Done(outcome, fallback, retryable = true)
             }
+            diagnostics.stage(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, StageOutcome.SUCCEEDED)
+            socket.inetAddress?.let { diagnostics.peer(it.remotePeer(socket.port)) }
             record(phases, ProbePhase.TCP_CONNECT, connectStart)
             socket.soTimeout = remainingMillis(deadlineNanos)
 
             val query = DnsWire.query(random.nextInt(0x10000), question)
             val dnsStart = System.nanoTime()
             val response = try {
-                exchangeTcp(socket, query, deadlineNanos)
+                exchangeTcp(socket, query, deadlineNanos, diagnostics)
             } catch (cancelled: CancellationException) {
                 record(phases, ProbePhase.DNS, dnsStart)
                 throw cancelled
             } catch (error: Exception) {
                 record(phases, ProbePhase.DNS, dnsStart)
-                return DirectAttempt.Done(classifyDnsIo(error), fallback, retryable = true)
+                val outcome = classifyDnsIo(error)
+                diagnostics.stageFailure(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, outcome)
+                return DirectAttempt.Done(outcome, fallback, retryable = true)
             }
             record(phases, ProbePhase.DNS, dnsStart)
 
             val message = try {
                 DnsWire.parseResponse(response, expectedId = queryId(query), expected = question)
             } catch (error: MalformedDnsResponseException) {
+                diagnostics.stage(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, StageOutcome.RESPONSE)
                 return DirectAttempt.Done(
                     ProbeOutcome.Failed(FailureReason.UNEXPECTED_RESPONSE),
                     fallback,
                     retryable = true,
                 )
             }
+            diagnostics.stage(DiagnosticStage.DNS, DiagnosticSource.DNS_WIRE, StageOutcome.RESPONSE)
+            diagnostics.dns(message.facts.copy(via = ProbeProtocol.DNS_TCP))
             if (message.truncated) {
                 return DirectAttempt.Done(
                     ProbeOutcome.Failed(FailureReason.UNEXPECTED_RESPONSE),
@@ -549,14 +582,17 @@ internal class DnsProbeRunner internal constructor(
         return DirectAttempt.Done(outcome, observation)
     }
 
-    private suspend fun exchangeUdp(socket: DatagramSocket, query: ByteArray): ByteArray =
+    private suspend fun exchangeUdp(socket: DatagramSocket, query: ByteArray, diagnostics: DiagnosticRecorder): ByteArray =
         withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { socket.closeQuietly() }
                 try {
                     socket.send(DatagramPacket(query, query.size))
+                    diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, sent = query.size)
                     val packet = DatagramPacket(ByteArray(MAX_DNS_MESSAGE), MAX_DNS_MESSAGE)
                     socket.receive(packet)
+                    diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, received = packet.length)
+                    diagnostics.peer(packet.address.remotePeer(packet.port, transport = PeerTransport.DATAGRAM))
                     continuation.resumeWith(
                         Result.success(packet.data.copyOfRange(0, packet.length)),
                     )
@@ -570,6 +606,7 @@ internal class DnsProbeRunner internal constructor(
         socket: Socket,
         query: ByteArray,
         deadlineNanos: Long,
+        diagnostics: DiagnosticRecorder,
     ): ByteArray = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { socket.closeQuietly() }
@@ -579,9 +616,12 @@ internal class DnsProbeRunner internal constructor(
                 output.writeShort(query.size)
                 output.write(query)
                 output.flush()
+                diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, sent = 2 + query.size)
                 val input = DataInputStream(socket.getInputStream())
                 val high = readByteWithinDeadline(input, socket, deadlineNanos)
+                diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, received = 1)
                 val low = readByteWithinDeadline(input, socket, deadlineNanos)
+                diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, received = 1)
                 val length = (high shl 8) or low
                 if (length <= 0) throw MalformedDnsResponseException("empty TCP response")
                 val response = ByteArray(length)
@@ -591,6 +631,7 @@ internal class DnsProbeRunner internal constructor(
                     val count = input.read(response, read, length - read)
                     if (count < 0) throw EOFException("truncated TCP response")
                     read += count
+                    diagnostics.transfer(TransferLayer.DNS_MESSAGE, DiagnosticSource.DNS_WIRE, received = count)
                 }
                 continuation.resumeWith(Result.success(response))
             } catch (error: Throwable) {
@@ -745,12 +786,23 @@ internal class DnsProbeRunner internal constructor(
     }
 
     private companion object {
-        const val A = 1
-        const val AAAA = 28
         const val MAX_DNS_RCODE = 15
         const val MIN_ATTEMPT_NANOS = 1_000_000L
         const val SYSTEM_DNS = "system-dns"
         const val MAX_DNS_MESSAGE = 65_535
         val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    }
+}
+
+private const val A = 1
+private const val AAAA = 28
+
+/** Android's address resolver reports an A/AAAA address set, without an authoritative RCODE. */
+internal fun ProbeRequest.SystemDns.systemResolverFamily(): IpFamily? {
+    if (expected.responseCode != 0) return null
+    return when (question.recordType) {
+        A -> IpFamily.IPV4
+        AAAA -> IpFamily.IPV6
+        else -> null
     }
 }

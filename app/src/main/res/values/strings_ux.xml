@@ -30,4 +30,6 @@
     </plurals>
     <string name="first_run_measurement_intro">See which resources answer from this phone. Results stay on this device.</string>
     <string name="first_run_updates_short">Check GitHub Releases daily for a newer signed version.</string>
+    <string name="detail_remote_peer">Connection peer IP</string>
+    <string name="detail_proxy_peer">Proxy peer IP</string>
 </resources>

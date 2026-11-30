@@ -3,6 +3,8 @@ package io.github.chuck852.linksonda.storage
 import androidx.room.withTransaction
 import io.github.chuck852.linksonda.domain.AlertThresholds
 import io.github.chuck852.linksonda.domain.Incident
+import io.github.chuck852.linksonda.domain.MeasurementOrigin
+import io.github.chuck852.linksonda.domain.MeasurementPoint
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.MonitoringSchedule
 import io.github.chuck852.linksonda.domain.NetworkId
@@ -216,6 +218,7 @@ class RoomProfileRepository(
 
 class RoomResultRepository(
     private val database: LinkSondaDatabase,
+    private val localPoint: MeasurementPoint? = null,
 ) : ResultRepository {
     private val resultDao = database.probeResultDao()
     private val incidentDao = database.incidentDao()
@@ -226,7 +229,12 @@ class RoomResultRepository(
             probeId = context.probe.id.value,
             revision = context.probe.revision.value,
             networkId = context.networkId?.value,
+            pointId = localPoint?.id,
         ).map { rows -> rows.map { it.result } }
+
+    fun observeDiagnosticSession(sessionId: String, point: MeasurementPoint): Flow<List<ProbeResult>> =
+        resultDao.observeDiagnosticSession(sessionId, point.origin.name, point.id)
+            .map { rows -> rows.map { it.result } }
 
     override fun observeIncidents(profileId: ProfileId, networkId: NetworkId): Flow<List<Incident>> =
         incidentDao.observe(profileId.value, networkId.value).map { rows -> rows.map { it.incident } }
@@ -288,8 +296,15 @@ class RoomResultRepository(
             network
         }
 
+        val diagnostic = result.diagnosticSession
+        require(diagnostic == null || snapshot == diagnostic.network) {
+            "Persisted snapshot must match the diagnostic session boundary"
+        }
+        val point = diagnostic?.point
+        val localResult = point == null ||
+            (point.origin == MeasurementOrigin.ANDROID && (localPoint == null || point == localPoint))
         database.withTransaction {
-            snapshot?.let { networkDao.upsert(it.toEntity()) }
+            if (localResult) snapshot?.let { networkDao.upsert(it.toEntity()) }
             val id = resultDao.insert(
                 ProbeResultEntity(
                     probeId = result.context.probe.id.value,
@@ -297,10 +312,15 @@ class RoomResultRepository(
                     networkId = contextNetwork?.value,
                     recordedAt = result.recordedAt.toEpochMilli(),
                     result = result,
+                    diagnosticSessionId = result.diagnosticSession?.id,
+                    measurementOrigin = result.diagnosticSession?.point?.origin?.name,
+                    measurementPointId = result.diagnosticSession?.point?.id,
                 ),
             )
             val sessionId = activeSession?.invoke()
-            if (run != null && sessionId != null && contextNetwork != null && result.context.probe == run.key) {
+            val monitoringObservation = diagnostic == null || result.executionMode == ProbeMode.BACKGROUND
+            val statusApplicable = localResult && monitoringObservation && result.diagnosticFacts?.interruption == null
+            if (statusApplicable && run != null && sessionId != null && contextNetwork != null && result.context.probe == run.key) {
                 val link = database.profileDao().probe(run.profileId.value, run.key.id.value)
                 if (link?.enabled == true && link.revision == run.key.revision.value && link.statusEpoch == run.epoch) {
                     val statusDao = database.probeStatusDao()

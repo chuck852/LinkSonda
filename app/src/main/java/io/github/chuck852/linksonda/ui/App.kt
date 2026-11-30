@@ -723,6 +723,7 @@ internal fun LinkSondaApp(
                             actions = probeActions,
                             isDemo = currentOverview.isDemo,
                             history = item?.let { recentHistory[it.key] } ?: emptyList(),
+                            assessRequest = editorActions.assess,
                             isRunning = item?.key?.let { it in runningKeys } == true,
                             backgroundApprovalContent = if (item != null && target != null && activeStoredProfile != null &&
                                 onSetHttpsApproval != null
@@ -805,6 +806,8 @@ internal fun LinkSondaApp(
                                 onTest = onEditorTest,
                                 onDraftChange = { editorDraft = it },
                                 isProbeDisabled = item?.isEnabled == false,
+                                assess = editorActions.assess,
+                                approvedHttpsKeys = approvedHttpsKeys,
                             )
                         }
                     }

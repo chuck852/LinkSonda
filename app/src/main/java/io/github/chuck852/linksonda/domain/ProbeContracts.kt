@@ -14,7 +14,9 @@ data class ProbeRunRequest(
     val network: NetworkSnapshot,
     val mode: ProbeMode,
 ) {
+    internal var networkSessionId: String? = null
     val context: ProbeContext get() = ProbeContext(config.key, network.id)
+    internal var diagnostics = DiagnosticRecorder()
 }
 
 data class ProbeAttempt(

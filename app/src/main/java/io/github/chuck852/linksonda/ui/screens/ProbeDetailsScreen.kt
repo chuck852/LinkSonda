@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -40,6 +41,7 @@ import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.ui.checks.CheckStatusBadges
 import io.github.chuck852.linksonda.ui.checks.ObservedResult
 import io.github.chuck852.linksonda.ui.checks.ProbeActions
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAvailability
 import io.github.chuck852.linksonda.ui.checks.ProbeListItem
 import io.github.chuck852.linksonda.ui.checks.display
 import io.github.chuck852.linksonda.ui.checks.formatEndpoint
@@ -66,6 +68,7 @@ fun ProbeDetailsScreen(
     isRunning: Boolean = false,
     modifier: Modifier = Modifier,
     backgroundApprovalContent: (@Composable () -> Unit)? = null,
+    assessRequest: (suspend (ProbeConfig) -> ProbeEditorAvailability)? = null,
 ) {
     if (item == null) {
         LazyColumn(
@@ -110,7 +113,16 @@ fun ProbeDetailsScreen(
             Disclosure(title = stringResource(R.string.probe_details_measurements)) {
                 DetailsContent {
                     val recorded = item.lastCompleted ?: item.latestSkipped
-                    if (recorded != null) RecordedNetworkContext(recorded)
+                    if (recorded != null) {
+                        RecordedNetworkContext(recorded)
+                        recorded.diagnosticFacts?.peers.orEmpty().distinctBy { it.ip to it.viaProxy }.forEach { peer ->
+                            LabeledValue(
+                                stringResource(if (peer.viaProxy) R.string.detail_proxy_peer else R.string.detail_remote_peer),
+                                peer.ip,
+                                valueFontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
                     PhasesSection(item)
                     ObservationsSection(item)
                 }
@@ -126,7 +138,22 @@ fun ProbeDetailsScreen(
                 title = stringResource(R.string.probe_details_configuration),
                 summary = item.target,
             ) {
-                DetailsContent { ConfigurationSection(item) }
+                DetailsContent {
+                    ConfigurationSection(item)
+                    if (item.isEnabled && assessRequest != null) {
+                        val assessment = produceState<ProbeEditorAvailability?>(null, item.key, assessRequest) {
+                            value = assessRequest(item.config)
+                        }.value
+                        val interval = if (item.approvedResource) {
+                            assessment?.background?.effectiveInterval
+                        } else {
+                            assessment?.manual?.effectiveInterval
+                        }
+                        interval?.let {
+                            Text(stringResource(R.string.editor_admission_interval, it.inWholeSeconds))
+                        }
+                    }
+                }
             }
         }
         if (backgroundApprovalContent != null) {

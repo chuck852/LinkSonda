@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.execution
 
+import io.github.chuck852.linksonda.domain.DiagnosticSession
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.NetworkSnapshotProvider
 import io.github.chuck852.linksonda.domain.ProbeConfig
@@ -13,6 +14,8 @@ import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.ResultRepository
+import io.github.chuck852.linksonda.network.AdmissionSeries
+import io.github.chuck852.linksonda.network.AdmissionSeriesKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -47,6 +50,8 @@ class ProbeExecutionCoordinator(
     private val scope: CoroutineScope,
     private val probeEnabled: suspend (ProfileId, ProbeId) -> Boolean?,
     private val executeStored: (suspend (ProfileId, ProbeConfig, ProbeMode, String?) -> ProbeResult?)? = null,
+    private val openDiagnosticSession: ((MonitoringProfile) -> DiagnosticSession?)? = null,
+    private val executeDiagnostic: (suspend (ProfileId, ProbeConfig, ProbeMode, DiagnosticSession?) -> ProbeResult?)? = null,
 ) {
     private class CancellationRequest {
         @Volatile var requested = false
@@ -94,9 +99,13 @@ class ProbeExecutionCoordinator(
         val keys = checks.map { it.key }
         val semaphore = Semaphore(profile.schedule.maxConcurrentProbes)
         val cancellation = CancellationRequest()
-        val batch = scope.launch(start = CoroutineStart.LAZY) {
+        val series = AdmissionSeries(
+            if (mode == ProbeMode.MANUAL) AdmissionSeriesKind.MANUAL_RUN else AdmissionSeriesKind.PERIODIC,
+        )
+        val batch = scope.launch(series, start = CoroutineStart.LAZY) {
+            val diagnostic = openDiagnosticSession?.invoke(profile)
             checks.mapNotNull { config ->
-                start(this, profile.id, config, mode, semaphore, joinExisting = true, batchCancellation = cancellation)
+                start(this, profile.id, config, mode, semaphore, joinExisting = true, batchCancellation = cancellation, diagnostic = diagnostic)
             }.joinAll()
         }
         val registered = synchronized(jobsLock) {
@@ -158,7 +167,15 @@ class ProbeExecutionCoordinator(
     }
 
     /** The operation is a child of the worker. Its own cancellation leaves that worker available. */
-    internal suspend fun runBackground(profileId: ProfileId, config: ProbeConfig, sessionId: String): ProbeResult? = try {
+    internal suspend fun runBackground(profileId: ProfileId, config: ProbeConfig, sessionId: String): ProbeResult? =
+        runBackground(profileId, config, sessionId, null)
+
+    internal suspend fun runBackground(
+        profileId: ProfileId,
+        config: ProbeConfig,
+        sessionId: String,
+        diagnostic: DiagnosticSession?,
+    ): ProbeResult? = try {
         coroutineScope {
             val owner = checkNotNull(currentCoroutineContext()[Job])
             val key = config.key
@@ -171,7 +188,7 @@ class ProbeExecutionCoordinator(
                 try {
                     currentCoroutineContext().ensureActive()
                     cancellation.ensureActive()
-                    execute(profileId, config, ProbeMode.BACKGROUND, sessionId)
+                    execute(profileId, config, ProbeMode.BACKGROUND, sessionId, diagnostic)
                 } finally {
                     executionSlots.release()
                 }
@@ -226,6 +243,7 @@ class ProbeExecutionCoordinator(
         semaphore: Semaphore?,
         joinExisting: Boolean,
         batchCancellation: CancellationRequest? = null,
+        diagnostic: DiagnosticSession? = null,
     ): Job? {
         if (batchCancellation?.requested == true) return null
         val key = config.key
@@ -235,7 +253,7 @@ class ProbeExecutionCoordinator(
                 currentCoroutineContext().ensureActive()
                 cancellation.ensureActive()
                 batchCancellation?.ensureActive()
-                execute(profileId, config, mode)
+                execute(profileId, config, mode, diagnostic = diagnostic)
             }
         }
         val job = ownerScope.launch(start = CoroutineStart.LAZY) {
@@ -294,9 +312,11 @@ class ProbeExecutionCoordinator(
         config: ProbeConfig,
         mode: ProbeMode,
         expectedSessionId: String? = null,
+        diagnostic: DiagnosticSession? = null,
     ): ProbeResult? {
         // This persisted check is the start boundary. Waiting jobs can be disabled while they
         // queue for a permit. After passing the boundary a run may finish and keep its result.
+        if (executeDiagnostic != null) return executeDiagnostic.invoke(profileId, config, mode, diagnostic)
         if (executeStored != null) return executeStored.invoke(profileId, config, mode, expectedSessionId)
         if (expectedSessionId != null) return null
         if (probeEnabled(profileId, config.id) != true) return null

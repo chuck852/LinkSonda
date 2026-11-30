@@ -2,6 +2,15 @@ package io.github.chuck852.linksonda.network
 
 import android.security.NetworkSecurityPolicy
 import io.github.chuck852.linksonda.domain.AdmissionDecision
+import io.github.chuck852.linksonda.domain.DiagnosticGap
+import io.github.chuck852.linksonda.domain.DiagnosticRecorder
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DiagnosticStage
+import io.github.chuck852.linksonda.domain.HttpReplyFact
+import io.github.chuck852.linksonda.domain.RedirectFact
+import io.github.chuck852.linksonda.domain.StageOutcome
+import io.github.chuck852.linksonda.domain.TlsFact
+import io.github.chuck852.linksonda.domain.TransferLayer
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.HttpObservation
@@ -44,6 +53,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocket
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.CancellationException
@@ -58,6 +68,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Connection
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.Handshake
@@ -84,6 +95,9 @@ internal class HttpProbeRunner internal constructor(
 ) : ProbeRunner {
     private val resolver = BoundedHostResolver(hostResolver)
     private val beforeConnect = ThreadLocal<() -> Unit>()
+    private val poolLock = Any()
+    private var pooledNetwork: Pair<String, String?>? = null
+    private var networkPool = baseClient.connectionPool
     private val transportSockets = TransportSocketFactory(baseClient.socketFactory, beforeConnect)
     private val proxySelector = object : ProxySelector() {
         override fun select(uri: URI): List<Proxy>? =
@@ -166,7 +180,7 @@ internal class HttpProbeRunner internal constructor(
                 endpointKey = host,
                 infrastructureKey = host,
             )
-            val decision = admission.authorize(attempt)
+            val decision = admission.verifyOperation(attempt)
             if (decision is AdmissionDecision.Denied) {
                 return skipped(request, decision)
             }
@@ -187,11 +201,13 @@ internal class HttpProbeRunner internal constructor(
                     ProbeOutcome.Failed(FailureReason.HTTP),
                 )
             }
-            val phaseListener = PhaseListener(state)
+            val phaseListener = PhaseListener(state, request.diagnostics)
             val hopAdmission = HopAdmission(admission, currentCoroutineContext().job)
             val isLiteral = isIpLiteral(host)
             val client = clientFor(
                 probe = probe,
+                pool = poolFor(request),
+                attempt = attempt,
                 listener = phaseListener,
                 hopAdmission = hopAdmission,
                 useCustomDns = !isLiteral,
@@ -211,8 +227,8 @@ internal class HttpProbeRunner internal constructor(
                     if (localAccess.blocks(host, route.address.address)) {
                         hopAdmission.denyLocalAccess()
                     }
-                    val coveredByHop = isLiteral && !hopAdmission.startedTransport &&
-                        route.proxy.type() == Proxy.Type.DIRECT
+                    val coveredByHop = admission !is AdmissionAccounting && isLiteral &&
+                        !hopAdmission.startedTransport && route.proxy.type() == Proxy.Type.DIRECT
                     if (coveredByHop) {
                         hopAdmission.ensureAllowed()
                     } else {
@@ -356,7 +372,7 @@ internal class HttpProbeRunner internal constructor(
                         if (probe.method == HttpMethod.HEAD || status == 204 || status == 304) {
                             false
                         } else {
-                            bodyMarkerMatched(received, call, expected)
+                            bodyMarkerMatched(received, call, expected, request.diagnostics)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -380,13 +396,26 @@ internal class HttpProbeRunner internal constructor(
         }
     }
 
+    private fun poolFor(request: ProbeRunRequest): ConnectionPool = synchronized(poolLock) {
+        val key = request.network.id.value to request.networkSessionId
+        if (pooledNetwork != null && pooledNetwork != key) {
+            networkPool.evictAll()
+            networkPool = ConnectionPool()
+        }
+        pooledNetwork = key
+        networkPool
+    }
+
     private fun clientFor(
         probe: ProbeRequest.Http,
+        pool: ConnectionPool,
+        attempt: ProbeAttempt,
         listener: PhaseListener,
         hopAdmission: HopAdmission,
         useCustomDns: Boolean,
     ): OkHttpClient {
         val builder = baseClient.newBuilder()
+            .connectionPool(pool)
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
@@ -395,7 +424,14 @@ internal class HttpProbeRunner internal constructor(
             .proxySelector(proxySelector)
             .protocols(listOf(Protocol.HTTP_1_1))
             .eventListener(listener)
-            .addNetworkInterceptor { chain -> chain.proceedWithoutRestrictionFollowUp() }
+            .addNetworkInterceptor { chain ->
+                val peer = chain.connection()?.socket()?.inetAddress
+                if (peer != null && localAccess.blocks(attempt.endpointKey, peer)) {
+                    hopAdmission.denyLocalAccess()
+                }
+                hopAdmission.chargeReusedRequest(attempt)
+                chain.proceedWithoutRestrictionFollowUp()
+            }
         if (useCustomDns) {
             builder.dns(Dns { hostname ->
                 val host = normalizeHost(hostname) ?: throw UnknownHostException(hostname)
@@ -425,8 +461,7 @@ internal class HttpProbeRunner internal constructor(
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }
                 try {
-                    // fastFallback is disabled, so synchronous execute and socket creation share
-                    // this worker. A reused pooled socket needs no separate transport grant.
+                    // fastFallback is disabled, so synchronous execute and socket creation share this worker.
                     beforeConnect.set(authorizeTransport)
                     val response = call.execute()
                     if (continuation.isActive) {
@@ -442,7 +477,12 @@ internal class HttpProbeRunner internal constructor(
             }
         }
 
-    private suspend fun bodyMarkerMatched(response: Response, call: Call, marker: String): Boolean =
+    private suspend fun bodyMarkerMatched(
+        response: Response,
+        call: Call,
+        marker: String,
+        diagnostics: DiagnosticRecorder,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             // shortcut: only the first 64 KiB is searched; scanning the full body risks unbounded reads.
             suspendCancellableCoroutine { continuation ->
@@ -465,6 +505,7 @@ internal class HttpProbeRunner internal constructor(
                         val read = input.read(body, total, MAX_BODY_BYTES - total)
                         if (read < 0) break
                         total += read
+                        diagnostics.transfer(TransferLayer.HTTP_BODY, DiagnosticSource.HTTP_CLIENT, received = read)
                     }
                     continuation.resumeWith(
                         Result.success(indexOfKmp(body, total, markerBytes, context) >= 0),
@@ -617,6 +658,7 @@ internal class HttpProbeRunner internal constructor(
 
     private class PhaseListener(
         private val state: RunState,
+        private val diagnostics: DiagnosticRecorder,
     ) : EventListener() {
         var selectedRoute: SelectedRoute? = null
             private set
@@ -630,6 +672,7 @@ internal class HttpProbeRunner internal constructor(
         }
 
         override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) {
+            diagnostics.systemResolution(domainName, inetAddressList)
             record(ProbePhase.DNS, dnsStart)
             dnsStart = 0
         }
@@ -651,6 +694,7 @@ internal class HttpProbeRunner internal constructor(
             protocol: Protocol?,
         ) {
             // For TLS, TCP is recorded at secureConnectStart so the handshake is not counted twice.
+            if (tcpStart != 0L) diagnostics.stage(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, StageOutcome.SUCCEEDED)
             record(ProbePhase.TCP_CONNECT, tcpStart)
             tcpStart = 0
         }
@@ -662,6 +706,22 @@ internal class HttpProbeRunner internal constructor(
             protocol: Protocol?,
             ioe: IOException,
         ) {
+            val failure = when {
+                ioe is SocketTimeoutException -> FailureReason.TIMEOUT
+                tlsStart != 0L -> FailureReason.TLS
+                else -> FailureReason.TCP
+            }
+            if (tcpStart != 0L) diagnostics.httpStageFailure(call, DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, failure)
+            if (tlsStart != 0L) {
+                diagnostics.httpStageFailure(call, DiagnosticStage.TLS, DiagnosticSource.TLS_PROVIDER, failure)
+                diagnostics.tls(
+                    TlsFact(
+                        hostname = call.request().url.host,
+                        certificateFailure = ioe.diagnosticCertificateFailure(),
+                        gap = DiagnosticGap.RESPONSE_NOT_OBSERVED,
+                    ),
+                )
+            }
             record(ProbePhase.TCP_CONNECT, tcpStart)
             tcpStart = 0
             record(ProbePhase.TLS_HANDSHAKE, tlsStart)
@@ -669,17 +729,36 @@ internal class HttpProbeRunner internal constructor(
         }
 
         override fun connectionAcquired(call: Call, connection: Connection) {
-            val address = connection.route().socketAddress.address
-            state.connectedIpFamily = if (address is Inet4Address) IpFamily.IPV4 else IpFamily.IPV6
+            val socket = connection.socket()
+            socket.inetAddress?.let { address ->
+                state.connectedIpFamily = if (address is Inet4Address) IpFamily.IPV4 else IpFamily.IPV6
+                diagnostics.peer(address.remotePeer(socket.port, viaProxy = connection.route().proxy.type() != Proxy.Type.DIRECT))
+            }
+            val handshake = connection.handshake() ?: return
+            val ssl = socket as? SSLSocket
+            val alpn = ssl?.observedAlpn()
+            val sni = ssl?.observedSni()
+            diagnostics.tls(
+                TlsFact(
+                    hostname = call.request().url.host,
+                    sni = sni,
+                    version = handshake.tlsVersion.javaName,
+                    alpn = alpn,
+                    cipherSuite = handshake.cipherSuite.javaName,
+                    gap = DiagnosticGap.API_UNAVAILABLE.takeIf { alpn == null || sni == null },
+                ),
+            )
         }
 
         override fun secureConnectStart(call: Call) {
+            diagnostics.stage(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, StageOutcome.SUCCEEDED)
             record(ProbePhase.TCP_CONNECT, tcpStart)
             tcpStart = 0
             tlsStart = System.nanoTime()
         }
 
         override fun secureConnectEnd(call: Call, handshake: Handshake?) {
+            if (handshake != null) diagnostics.stage(DiagnosticStage.TLS, DiagnosticSource.TLS_PROVIDER, StageOutcome.SUCCEEDED)
             record(ProbePhase.TLS_HANDSHAKE, tlsStart)
             tlsStart = 0
         }
@@ -694,6 +773,29 @@ internal class HttpProbeRunner internal constructor(
             // not the first response-body byte.
             record(ProbePhase.HTTP_FIRST_BYTE, firstByteStart)
             firstByteStart = 0
+        }
+
+        override fun responseHeadersEnd(call: Call, response: Response) {
+            diagnostics.stage(DiagnosticStage.HTTP, DiagnosticSource.HTTP_CLIENT, StageOutcome.RESPONSE)
+            diagnostics.http(HttpReplyFact(response.code, response.protocol.toString()))
+            state.http = HttpObservation(response.code)
+            if (response.code in 300..399) {
+                val origin = response.header("Location")?.let { location ->
+                    runCatching {
+                        URI.create(response.request.url.toString()).resolve(location).diagnosticOrigin()
+                    }.getOrNull()
+                }
+                diagnostics.redirect(RedirectFact(response.code, origin))
+            }
+        }
+
+        override fun callFailed(call: Call, ioe: IOException) {
+            if (dnsStart != 0L) {
+                diagnostics.httpStageFailure(call, DiagnosticStage.DNS, DiagnosticSource.SYSTEM_RESOLVER, FailureReason.DNS)
+            } else if (firstByteStart != 0L) {
+                val failure = if (ioe is InterruptedIOException) FailureReason.TIMEOUT else FailureReason.HTTP
+                diagnostics.httpStageFailure(call, DiagnosticStage.HTTP, DiagnosticSource.HTTP_CLIENT, failure)
+            }
         }
 
         private fun record(phase: ProbePhase, startNanos: Long) {
@@ -724,6 +826,12 @@ internal class HttpProbeRunner internal constructor(
             // Let the enclosing run cancel this work. A route failure belongs to OkHttp's
             // control flow and must not cancel the enclosing coroutine as a failed child.
             runBlocking(caller) { runCatching { block() } }.getOrThrow()
+
+        fun chargeReusedRequest(attempt: ProbeAttempt) {
+            if (admission is AdmissionAccounting && !startedTransport) {
+                onWorker { authorize(attempt) }
+            }
+        }
 
         fun ensureAllowed() {
             if (denied != null || localAccessDenied) throw AdmissionDeniedException()
