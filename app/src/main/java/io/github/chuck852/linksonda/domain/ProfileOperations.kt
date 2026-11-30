@@ -33,7 +33,8 @@ fun copyMonitoringProfile(
     newId: ProfileId,
     newName: String,
 ): MonitoringProfile {
-    val probeIds = source.preset.probes.associate { it.id to ProbeId("${newId.value}:${it.id.value}") }
+    val sourceIds = source.preset.probes.map { it.id } + source.template?.components.orEmpty().values
+    val probeIds = sourceIds.associateWith { ProbeId("${newId.value}:${it.value}") }
     val probes = source.preset.probes.map { probe ->
         ProbeConfig(
             id = probeIds.getValue(probe.id),
@@ -58,6 +59,8 @@ fun copyMonitoringProfile(
         notifications = source.notifications,
         disabledProbeIds = source.disabledProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
         networkControlProbeIds = source.networkControlProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
+        template = source.template?.let { it.copy(components = it.components.mapValues { (_, id) -> probeIds.getValue(id) }) },
+        extendedProbeIds = source.extendedProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
     )
 }
 
@@ -109,6 +112,7 @@ fun MonitoringProfile.removeProbe(probeId: ProbeId): MonitoringProfile {
         groups = groups,
         disabledProbeIds = disabledProbeIds - probeId,
         networkControlProbeIds = networkControlProbeIds - probeId,
+        extendedProbeIds = extendedProbeIds - probeId,
     )
 }
 

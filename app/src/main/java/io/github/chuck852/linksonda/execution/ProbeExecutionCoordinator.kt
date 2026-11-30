@@ -166,6 +166,29 @@ class ProbeExecutionCoordinator(
         manual.forEach { it.job.cancel() }
     }
 
+    /** Registers a snapshot step without reading the mutable profile after the run starts. */
+    internal suspend fun runCompositeStep(
+        profileId: ProfileId,
+        config: ProbeConfig,
+        execute: suspend () -> ProbeResult,
+    ): ProbeResult? = coroutineScope {
+        val owner = checkNotNull(currentCoroutineContext()[Job])
+        val key = config.key
+        val cancellation = CancellationRequest()
+        if (register(key, OwnedRun(profileId, ProbeMode.MANUAL, owner, cancellation)) != null) {
+            return@coroutineScope null
+        }
+        try {
+            executionSlots.withPermit {
+                currentCoroutineContext().ensureActive()
+                cancellation.ensureActive()
+                execute()
+            }
+        } finally {
+            finish(key, owner)
+        }
+    }
+
     /** The operation is a child of the worker. Its own cancellation leaves that worker available. */
     internal suspend fun runBackground(profileId: ProfileId, config: ProbeConfig, sessionId: String): ProbeResult? =
         runBackground(profileId, config, sessionId, null)

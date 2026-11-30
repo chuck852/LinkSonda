@@ -4,17 +4,30 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import io.github.chuck852.linksonda.domain.CompositeComponent
+import io.github.chuck852.linksonda.domain.CompositeCost
+import io.github.chuck852.linksonda.domain.CompositeOmission
+import io.github.chuck852.linksonda.domain.CompositePlan
+import io.github.chuck852.linksonda.domain.CompositeRunMode
+import io.github.chuck852.linksonda.domain.CompositeRunRecord
+import io.github.chuck852.linksonda.domain.CompositeRunState
+import io.github.chuck852.linksonda.domain.CompositeUnmeasured
+import io.github.chuck852.linksonda.domain.DiagnosticSession
+import io.github.chuck852.linksonda.domain.MeasurementOrigin
+import io.github.chuck852.linksonda.domain.MeasurementPoint
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.addOrReplaceProbe
 import io.github.chuck852.linksonda.domain.copyMonitoringProfile
 import io.github.chuck852.linksonda.domain.diagnosticVersion
 import io.github.chuck852.linksonda.domain.ProbeContext
 import io.github.chuck852.linksonda.domain.ProbeId
+import io.github.chuck852.linksonda.domain.ProbeMode
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeRevision
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.domain.ProfileTemplateLink
 import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.SocketEndpoint
 import java.io.File
@@ -254,7 +267,7 @@ class RoomStorageTest {
             fun openMigrated() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, databaseName)
                 .addMigrations(
                     LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3,
-                    LinkSondaDatabase.MIGRATION_3_4, LinkSondaDatabase.MIGRATION_4_5,
+                    LinkSondaDatabase.MIGRATION_3_4, LinkSondaDatabase.MIGRATION_4_5, LinkSondaDatabase.MIGRATION_5_6,
                 )
                 .build()
 
@@ -293,7 +306,7 @@ class RoomStorageTest {
         val copiedId = ProfileId("role-copy")
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, name)
-            .addMigrations(LinkSondaDatabase.MIGRATION_4_5)
+            .addMigrations(LinkSondaDatabase.MIGRATION_4_5, LinkSondaDatabase.MIGRATION_5_6)
             .build()
         try {
             context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { legacy ->
@@ -327,6 +340,98 @@ class RoomStorageTest {
                 assertTrue(tcp.id !in copy.networkControlProbeIds)
                 assertEquals(tcp.request, copy.preset.probes.first().request)
                 assertEquals(listOf(legacyResult), RoomResultRepository(reopened).observeResults(legacyResult.context).first())
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun v5MigrationPreservesHistoryAndCompositeProfilesAndReportsSurviveReopen() = runBlocking {
+        val name = "composite-migration.db"
+        val original = StorageFixtures.profile()
+        val tcp = StorageFixtures.tcp
+        val oldResult = StorageFixtures.completed()
+        val network = StorageFixtures.network()
+        val point = MeasurementPoint(MeasurementOrigin.ANDROID, "local")
+        val session = DiagnosticSession(
+            id = "composite-test",
+            startedAt = network.capturedAt,
+            point = point,
+            profileId = original.id,
+            profileVersion = original.diagnosticVersion(),
+            catalogVersion = "test-1",
+            network = network,
+            networkSessionId = "wifi-session",
+            mode = ProbeMode.MANUAL,
+        )
+        val snapshot = CompositePlan(
+            profileName = original.name,
+            mode = CompositeRunMode.BASIC,
+            components = listOf(
+                CompositeComponent(tcp.key, tcp.name, "Web", true),
+                CompositeComponent(StorageFixtures.dns.key, StorageFixtures.dns.name, null, true),
+            ),
+            cost = CompositeCost(1, 5000, 0),
+        )
+        val report = CompositeRunRecord(session, snapshot, CompositeRunState.RUNNING)
+        val result = oldResult.copy(diagnosticSession = session, networkAtRun = network, executionMode = ProbeMode.MANUAL)
+        val fromOtherPoint = result.copy(diagnosticSession = session.copy(point = point.copy(id = "different")))
+        fun open() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, name)
+            .addMigrations(LinkSondaDatabase.MIGRATION_5_6)
+            .build()
+        context.deleteDatabase(name)
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { legacy ->
+                createSchema(legacy, version = 5)
+                seedProfile(legacy, original, oldResult)
+                legacy.execSQL("UPDATE profile_probes SET network_control = 1 WHERE probe_id = ?", arrayOf(tcp.id.value))
+            }
+            val upgraded = open()
+            try {
+                val profiles = RoomProfileRepository(upgraded)
+                val restored = requireNotNull(profiles.readProfile(original.id))
+                assertEquals(original.copy(networkControlProbeIds = setOf(tcp.id)), restored)
+                val observations = RoomResultRepository(upgraded)
+                assertEquals(listOf(oldResult), observations.observeResults(oldResult.context).first())
+                val composite = restored.copy(
+                    name = "Edited instance",
+                    template = ProfileTemplateLink("template-1", 2, mapOf("web" to tcp.id)),
+                    extendedProbeIds = setOf(StorageFixtures.dns.id),
+                )
+                profiles.saveProfile(composite)
+                profiles.saveProfile(copyMonitoringProfile(composite, ProfileId("new-instance"), "Copy"))
+                val reports = RoomCompositeRunRepository(upgraded)
+                reports.save(report)
+                observations.saveResult(result, network)
+                observations.saveResult(fromOtherPoint, network)
+                assertEquals(listOf(result), reports.observeRecent().first().single().results)
+            } finally {
+                upgraded.close()
+            }
+            val reopened = open()
+            try {
+                val profiles = RoomProfileRepository(reopened)
+                val restored = requireNotNull(profiles.readProfile(original.id))
+                assertEquals(2, restored.template?.version)
+                assertEquals(setOf(tcp.id), restored.networkControlProbeIds)
+                assertEquals(setOf(StorageFixtures.dns.id), restored.extendedProbeIds)
+                val copied = requireNotNull(profiles.readProfile(ProfileId("new-instance")))
+                assertEquals(copied.preset.probes.first().id, copied.template?.components?.get("web"))
+                assertEquals(setOf(copied.preset.probes.last().id), copied.extendedProbeIds)
+                val reports = RoomCompositeRunRepository(reopened)
+                val saved = reports.observeRecent().first().single()
+                assertEquals(CompositeRunState.INTERRUPTED, saved.record.state)
+                assertEquals(
+                    listOf(CompositeUnmeasured(StorageFixtures.dns.key, CompositeOmission.EXECUTOR_LOST)),
+                    saved.record.unmeasured,
+                )
+                assertEquals(original.name, saved.record.plan.profileName)
+                assertEquals(listOf(result), saved.results)
+                HistoryMaintenance(reopened).clearHistory()
+                assertTrue(reports.observeRecent().first().isEmpty())
             } finally {
                 reopened.close()
             }

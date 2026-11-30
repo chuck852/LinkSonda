@@ -48,7 +48,7 @@ class CatalogProbeEndpointResolverTest {
     @Test
     fun everyExposedPresetResolvesToAnExecutableCatalogTarget() {
         val exposed = source.exposedTargets()
-        assertEquals(11, exposed.size)
+        assertEquals(13, exposed.size)
         exposed.forEach { target ->
             val endpoint = resolver.resolve(requireNotNull(target.config))
             val protocol = ProbeProtocol.valueOf(target.protocol)

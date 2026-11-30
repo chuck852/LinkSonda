@@ -12,6 +12,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.currentCoroutineContext
 
 // Maximum DNS response, query (header + name + type/class), and both TCP length fields.
 internal const val MAX_DNS_PAYLOAD_BYTES = 65_535 + 271 + 4
@@ -47,6 +48,14 @@ internal class AdmissionSeries(
     fun expired(): Boolean = remaining() == Duration.ZERO
 }
 
+/** Further constrains one operation inside the same shared diagnostic series. */
+internal class AdmissionStepBudget(
+    val maxAttempts: Int,
+    val maxPayloadBytes: Long,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<AdmissionStepBudget>
+}
+
 internal suspend fun ProbeAdmissionGate.authorizeExecution(
     target: ProbeExecutionTarget,
     mode: ProbeMode,
@@ -57,12 +66,12 @@ internal suspend fun ProbeAdmissionGate.authorizeExecution(
     authorizeExecution(target, mode)
 }
 
-internal fun ProbeAdmissionGate.scoped(
+internal suspend fun ProbeAdmissionGate.scoped(
     target: ProbeExecutionTarget,
     mode: ProbeMode,
     series: AdmissionSeries?,
 ): ProbeAdmission = if (this is AdmissionController && series != null) {
-    scopedInSeries(target, mode, series)
+    scopedInSeries(target, mode, series, currentCoroutineContext()[AdmissionStepBudget])
 } else {
     scoped(target, mode)
 }

@@ -38,6 +38,7 @@ data class ProfileEntity(
     @ColumnInfo(name = "notifications_enabled") val notificationsEnabled: Boolean,
     @ColumnInfo(name = "repeat_interval_millis") val repeatIntervalMillis: Long?,
     @ColumnInfo(name = "saved_at") val savedAt: Long,
+    @ColumnInfo(name = "template_link") val templateLink: String? = null,
 )
 
 @Entity(
@@ -67,6 +68,7 @@ data class ProfileProbeEntity(
     @ColumnInfo(defaultValue = "1") val enabled: Boolean,
     @ColumnInfo(name = "status_epoch", defaultValue = "''") val statusEpoch: String = "",
     @ColumnInfo(name = "network_control", defaultValue = "0") val networkControl: Boolean = false,
+    @ColumnInfo(name = "extended", defaultValue = "0") val extended: Boolean = false,
 )
 
 @Entity(

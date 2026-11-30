@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.11.28",
-  "updatedAt": "2026-11-28",
+  "catalogVersion": "2026.11.30",
+  "updatedAt": "2026-11-30",
   "policy": "docs/PROBE_POLICY.md",
   "statuses": [
     "UNVERIFIED",
@@ -10,6 +10,60 @@
     "DISABLED"
   ],
   "entries": [
+    {
+      "id": "selectel-speedtest-tls",
+      "admissionGroup": "selectel-speedtest",
+      "owner": "ООО «Селектел»",
+      "kind": "SERVICE",
+      "protocol": "TLS",
+      "address": "speedtest.selectel.ru:443",
+      "method": null,
+      "expectedResponse": "TLS 1.2 or newer with a trusted certificate for speedtest.selectel.ru. No HTTP request or download.",
+      "regionGroup": "RU",
+      "officialSources": [
+        "https://selectel.ru/speedtest/"
+      ],
+      "checkedAt": "2026-11-30",
+      "allowedModes": [
+        "MANUAL"
+      ],
+      "minIntervalSeconds": 300,
+      "dailyBudget": 4,
+      "status": "MANUAL_ONLY",
+      "statusReason": "The owner offers a public HTTPS speed test. An explicit user-triggered TLS connection to its advertised test host is a narrower use of that transport.",
+      "limits": "TCP port 443, SNI speedtest.selectel.ru, platform certificate and hostname verification, TLS 1.2 or newer. Four attempts per day for the endpoint and infrastructure group; no test-file requests.",
+      "redirectPolicy": "None. The probe stops at TLS.",
+      "retryPolicy": "No automatic retry. Additional address attempts require the same shared budget.",
+      "notes": "Coverage: Russian hosting TLS control. This operation does not measure HTTP, a download, throughput, access via Russian operators, or availability of a Selectel customer service. No service-dependency relationship is declared."
+    },
+    {
+      "id": "github-zen-https",
+      "admissionGroup": "github-rest-meta",
+      "owner": "GitHub, Inc.",
+      "kind": "SERVICE",
+      "protocol": "HTTPS",
+      "address": "https://api.github.com/zen",
+      "method": "GET",
+      "expectedResponse": "HTTP 200 from a trusted HTTPS connection. The response body is not read.",
+      "regionGroup": "GLOBAL",
+      "officialSources": [
+        "https://docs.github.com/en/rest/meta/meta#get-the-zen-of-github",
+        "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+        "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms"
+      ],
+      "checkedAt": "2026-11-30",
+      "allowedModes": [
+        "MANUAL"
+      ],
+      "minIntervalSeconds": 300,
+      "dailyBudget": 4,
+      "status": "MANUAL_ONLY",
+      "statusReason": "The REST documentation permits unauthenticated requests to this public operation. API terms prohibit excessive use.",
+      "limits": "Exact unauthenticated GET only; four attempts per day for the endpoint and infrastructure group. GitHub limits unauthenticated REST traffic per source IP, which may be shared.",
+      "redirectPolicy": "None. Retain the first response without following a Location.",
+      "retryPolicy": "No automatic retry. Respect the shared admission budget and restrictions.",
+      "notes": "Coverage: external HTTPS API control. Its only documented service relationship is the Get the Zen of GitHub operation on this exact endpoint. No alternative is declared. Its response does not establish availability of repositories, accounts, or other GitHub operations."
+    },
     {
       "id": "cloudflare-dns-udp",
       "admissionGroup": "cloudflare-1-1-1-1",

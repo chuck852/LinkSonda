@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
 import io.github.chuck852.linksonda.catalog.CatalogTarget
+import io.github.chuck852.linksonda.catalog.russiaNetworkTemplate
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.ui.components.EmptyState
 import io.github.chuck852.linksonda.ui.components.SectionHeader
@@ -59,6 +60,7 @@ fun ProfileListScreen(
     builtInPresets: List<CatalogTarget> = emptyList(),
     onCopyPreset: (CatalogTarget) -> Unit = {},
     modifier: Modifier = Modifier,
+    onSelectComposite: (() -> Unit)? = null,
 ) {
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var showBuiltIn by rememberSaveable { mutableStateOf(false) }
@@ -69,6 +71,14 @@ fun ProfileListScreen(
         contentPadding = PaddingValues(LinkSondaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.screen),
     ) {
+        if (onSelectComposite != null) {
+            item("composite-profile") {
+                CompositeProfileChoice(
+                    hasInstance = profiles.any { it.template?.id == russiaNetworkTemplate().id },
+                    onSelect = onSelectComposite,
+                )
+            }
+        }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),

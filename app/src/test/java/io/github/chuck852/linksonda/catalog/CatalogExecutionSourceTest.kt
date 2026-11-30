@@ -39,6 +39,8 @@ class CatalogExecutionSourceTest {
         "adguard-dns" to listOf("94.140.14.14", "94.140.14.140", "94.140.14.141", "dns.adguard-dns.com"),
         "android-system-validation" to listOf("connectivitycheck.gstatic.com", "www.google.com"),
         "microsoft-ncsi" to listOf("www.msftconnecttest.com", "www.msftncsi.com", "dns.msftncsi.com"),
+        "selectel-speedtest" to listOf("speedtest.selectel.ru"),
+        "github-rest-meta" to listOf("api.github.com"),
         "ru-web-controls" to listOf(
             "ya.ru", "vk.com", "mail.ru", "gosuslugi.ru", "www.gosuslugi.ru", "ria.ru", "rt.ru", "sber.ru",
         ),
@@ -125,7 +127,24 @@ class CatalogExecutionSourceTest {
             assertTrue(target.catalogId, target.config != null)
             assertEquals(ProbeEndpointApproval.MANUAL_ONLY, target.approval)
         }
-        assertEquals(11, source.exposedTargets().size)
+        assertEquals(13, source.exposedTargets().size)
+    }
+
+    @Test
+    fun qualifiedWebHostsCannotUseAnotherOperationAsAUserTarget() {
+        val github = requireNotNull(
+            source.policyFor(attempt("api.github.com", "api.github.com", ProbeProtocol.HTTPS, "HTTPS:GET:https://api.github.com/zen")),
+        )
+        assertEquals(setOf("HTTPS:GET:https://api.github.com/zen"), github.allowedTargets)
+        val otherGithub = requireNotNull(
+            source.policyFor(attempt("api.github.com", "api.github.com", ProbeProtocol.HTTPS, "HTTPS:GET:https://api.github.com/meta")),
+        )
+        assertEquals(github, otherGithub)
+        val selectel = requireNotNull(
+            source.policyFor(attempt("speedtest.selectel.ru", "speedtest.selectel.ru", ProbeProtocol.HTTPS, "HTTPS:GET:https://speedtest.selectel.ru/10MB")),
+        )
+        assertEquals(setOf(ProbeProtocol.TLS), selectel.allowedProtocols)
+        assertEquals("selectel-speedtest", selectel.admissionGroup)
     }
 
     @Test

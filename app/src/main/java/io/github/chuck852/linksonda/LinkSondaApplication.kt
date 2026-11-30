@@ -22,12 +22,14 @@ import io.github.chuck852.linksonda.monitoring.MonitoringController
 import io.github.chuck852.linksonda.monitoring.MonitoringNetwork
 import io.github.chuck852.linksonda.monitoring.MonitoringScheduler
 import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
+import io.github.chuck852.linksonda.domain.ProbeExecutionOutcome
 import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProfileId
+import io.github.chuck852.linksonda.execution.CompositeRunExecutor
 import io.github.chuck852.linksonda.execution.ProbeExecutionCoordinator
 import io.github.chuck852.linksonda.network.AdmissionController
 import io.github.chuck852.linksonda.network.AdmissionPolicy
@@ -50,6 +52,7 @@ import io.github.chuck852.linksonda.settings.PersistentSettingsStore
 import io.github.chuck852.linksonda.settings.SettingsStore
 import io.github.chuck852.linksonda.storage.HistoryMaintenance
 import io.github.chuck852.linksonda.storage.LinkSondaDatabase
+import io.github.chuck852.linksonda.storage.RoomCompositeRunRepository
 import io.github.chuck852.linksonda.storage.RoomProfileRepository
 import io.github.chuck852.linksonda.storage.RoomProbeHistoryRepository
 import io.github.chuck852.linksonda.storage.RoomResultRepository
@@ -66,6 +69,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -95,6 +99,7 @@ class LinkSondaApplication : Application() {
                 LinkSondaDatabase.MIGRATION_2_3,
                 LinkSondaDatabase.MIGRATION_3_4,
                 LinkSondaDatabase.MIGRATION_4_5,
+                LinkSondaDatabase.MIGRATION_5_6,
             )
             .build()
     }
@@ -105,6 +110,7 @@ class LinkSondaApplication : Application() {
         profileRepository.observeStoredProfiles().stateIn(applicationScope, SharingStarted.Eagerly, emptyList())
     }
     val resultRepository by lazy { RoomResultRepository(database, measurementPoint) }
+    internal val compositeRunRepository by lazy { RoomCompositeRunRepository(database) }
     val historyMaintenance by lazy { HistoryMaintenance(database) }
     val probeHistoryRepository: ProbeHistoryRepository by lazy {
         RoomProbeHistoryRepository(database, measurementPoint)
@@ -212,6 +218,31 @@ class LinkSondaApplication : Application() {
 
     private fun openDiagnosticSession(profile: MonitoringProfile, expectedNetwork: String? = null): DiagnosticSession? =
         probeExecutionService.openDiagnosticSession(profile, measurementPoint, executionCatalog.catalogVersion, expectedNetwork)
+
+    internal val compositeRunExecutor by lazy {
+        CompositeRunExecutor(
+            scope = applicationScope,
+            store = compositeRunRepository,
+            openSession = { profile -> checkNotNull(openDiagnosticSession(profile)) },
+            executeProbe = { profileId, config, session ->
+                probeExecutionCoordinator.runCompositeStep(profileId, config) {
+                    val outcome = probeExecutionService.executeDiagnostic(config, ProbeMode.MANUAL, session) {
+                        saveCompositeObservation(it)
+                    }
+                    withContext(NonCancellable) { saveCompositeObservation(outcome) }
+                }
+            },
+        )
+    }
+
+    private suspend fun saveCompositeObservation(outcome: ProbeExecutionOutcome): ProbeResult {
+        val result = when (val raw = outcome.result) {
+            is ProbeResult.Completed -> raw.copy(networkAtRun = outcome.network, executionMode = ProbeMode.MANUAL)
+            is ProbeResult.Skipped -> raw.copy(networkAtRun = outcome.network, executionMode = ProbeMode.MANUAL)
+        }
+        resultRepository.saveResult(result, outcome.network)
+        return result
+    }
 
     val probeExecutionCoordinator: ProbeExecutionCoordinator by lazy {
         ProbeExecutionCoordinator(

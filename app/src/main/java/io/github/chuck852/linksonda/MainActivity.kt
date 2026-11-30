@@ -20,6 +20,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import io.github.chuck852.linksonda.catalog.compositeMissingGroups
+import io.github.chuck852.linksonda.catalog.compositeServiceDependencies
 import io.github.chuck852.linksonda.domain.ProbeHistoryState
 import io.github.chuck852.linksonda.domain.ProbeKey
 import io.github.chuck852.linksonda.domain.ProbeMode
@@ -111,6 +113,9 @@ class MainActivity : ComponentActivity() {
             val profiles = remember(storedProfiles) { storedProfiles.map { it.definition } }
             val updaterState by application.updater.state.collectAsState()
             val executionState by executionViewModel.state.collectAsState()
+            val activeCompositeRun by application.compositeRunExecutor.active.collectAsState()
+            val compositeRuns by remember(application) { application.compositeRunRepository.observeRecent() }
+                .collectAsState(initial = emptyList())
             val activeNetworkContext by application.activeNetworkContext.collectAsState()
             val statusNetwork by application.statusNetwork.collectAsState()
             val profileStatus by application.profileStatus.collectAsState()
@@ -187,6 +192,17 @@ class MainActivity : ComponentActivity() {
                 settings = settings,
                 profiles = profiles,
                 executionState = executionState,
+                activeCompositeRun = activeCompositeRun,
+                compositeRuns = compositeRuns,
+                onStartCompositeRun = { profile, mode ->
+                    application.compositeRunExecutor.start(
+                        profile,
+                        mode,
+                        services = compositeServiceDependencies(profile),
+                        missingGroups = compositeMissingGroups(profile, mode),
+                    )
+                },
+                onCancelCompositeRun = application.compositeRunExecutor::cancel,
                 currentNetwork = activeNetworkContext.snapshot,
                 networkKnownOffline = activeNetworkContext.knownOffline,
                 monitoringState = monitoringState,

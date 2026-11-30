@@ -4,14 +4,16 @@ This document records the verification of candidate control endpoints for LinkSo
 
 ## Verification status
 
-Documentation review was completed on 2026-11-28. No diagnostic probe or load test was sent to a candidate endpoint, including from Russian Wi-Fi, mobile networks or VPN. Official terms and documentation pages were fetched to verify permission; those fetches included the `rt.ru` root (which redirected to a regional site) and the `gosuslugi.ru` terms page (which returned an anti-bot shell). Those fetches were source review, not availability measurements. The owner-run scenario below is required before a region-specific availability claim is made; actual status codes, RCODEs and `Retry-After` values belong in a separate evidence record, not in this public catalog.
+The initial review on 2026-11-28 checked documentation and terms. The `rt.ru` root redirected to a regional site and the `gosuslugi.ru` terms page returned an anti-bot shell during that review. These observations establish neither a diagnostic operation nor a provider policy.
+
+On 2026-11-30 at 16:00 UTC, one connection per newly qualified control verified the exact transport or request contract on a development workstation with uncharacterized egress. Selectel completed a hostname- and certificate-verified TLS 1.2 handshake with no HTTP request. GitHub returned HTTP 200 and a 19-byte body for its documented public HTTPS GET, with verified TLS and no redirect. No load test or Russian physical-device measurement was performed. Regional availability requires the separately dated field procedure below.
 
 ## Rules
 
 - Technical reachability is not permission. A successful response, the absence of a `429`, or a public "status" page does not authorize automated monitoring.
 - Only official owner documentation is evidence. Third-party blogs and independent availability probes are not permission.
-- No endpoint in this catalog is activated by this change. #22 exposes only the 11 verified `MANUAL_ONLY` DNS presets; Quad9 remains region-gated, and `DISABLED`/`UNVERIFIED` entries are not runnable.
-- No load test, burst test or automated diagnostic probe was sent to a third-party service during this verification. Source pages were fetched only to read terms and documentation, as disclosed above.
+- #22 offers the 11 previously qualified DNS presets and the two new manual controls. A run starts on explicit user action. Quad9 remains region-gated, and `DISABLED`/`UNVERIFIED` entries remain non-runnable.
+- External contract verification used only the two bounded operations above. The availability of a service from a specific network is a separate observation.
 - The safe default is `DISABLED`. Unknown permission is not permission.
 
 ## Status model
@@ -51,10 +53,20 @@ Each entry carries:
 | AdGuard DNS | UDP, DoH, DoT | `DISABLED` | EULA prohibits automated requests/agents without written consent. |
 | Cisco OpenDNS | UDP, DoH | `MANUAL_ONLY` | Cisco rate-limits at its discretion and restricts regular automated queries. |
 | Yandex Public DNS | UDP, DoH, DoT (common variant) | `MANUAL_ONLY` | Personal non-commercial use only; other use needs prior written consent; automated access may be prohibited. |
+| Selectel Speedtest | TLS with SNI `speedtest.selectel.ru`, port 443 | `MANUAL_ONLY` | A single user-triggered verified handshake is a narrower transport operation than the owner's advertised public HTTPS speed test. [Public speed test](https://selectel.ru/speedtest/) |
+| GitHub REST meta | HTTPS GET `https://api.github.com/zen`, expect HTTP 200 | `MANUAL_ONLY` | Public unauthenticated operation, with a shared source-IP quota and API terms against excessive use. [Operation](https://docs.github.com/en/rest/meta/meta#get-the-zen-of-github) · [Rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [Terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms) |
 | Russian public sites | `ya.ru`, `vk.com`, `mail.ru`, `gosuslugi.ru`, `ria.ru`, `rt.ru`, `sber.ru` | `DISABLED` | No monitoring permission; published terms restrict automated interaction, require consent, or no permission is published. |
 | Russian carrier DNS | regional MTS, MegaFon, Beeline, T2, Rostelecom resolvers | `DISABLED` / `UNVERIFIED` (outside JSON) | Subscriber configuration data, often regional or private; no public resolver permission. |
 
-`catalog.json` currently has **30 entries: 14 `MANUAL_ONLY`, 16 `DISABLED`, 0 `UNVERIFIED` and 0 `BACKGROUND_APPROVED`**. Three Russian carrier resolvers are `UNVERIFIED` outside the JSON because they have no usable public address. No network endpoint is `BACKGROUND_APPROVED`. The only passive, zero-traffic signal is the Android `NetworkCapabilities` state, which is not a catalog entry.
+`catalog.json` has **32 entries: 16 `MANUAL_ONLY`, 16 `DISABLED`, 0 `UNVERIFIED` and 0 `BACKGROUND_APPROVED`**. Russian carrier resolvers without usable public addresses remain outside the JSON. Android `NetworkCapabilities` provides separate passive validation.
+
+### Composite profile coverage
+
+The “Russia — network status” template uses system DNS, Selectel TLS and GitHub HTTPS for the basic run. The extended run includes a qualified Yandex UDP DNS check for the same question as system DNS. A qualified UDP check can also serve as a single bounded clarification after an observed system DNS failure. The profile name describes target selection. It does not describe the location of the phone, resolver or route.
+
+Selectel measures a Russian hosting TLS endpoint. It does not read the advertised speed-test file or cover Russian public websites. GitHub measures its exact REST operation with no body read and no redirect. The report can relate that observation to the documented GitHub REST API Zen operation only. The source lists this one endpoint. Neither result describes an unrelated customer or GitHub function. Both groups have independent local ceilings of 300 seconds between series and four charged attempts per endpoint/group per day. Global application budgets still apply.
+
+Public sites mentioned in Russian operators' published lists and other Russian public websites remain unqualified. The report shows those missing directions. The [operator material](https://media.mts.ru/internet/210833-belyj-spisok-interneta) describes a list, and does not authorize a specific endpoint operation. [T2 list](https://faces.t2.ru/promo/whitelist).
 
 ### Russian carrier DNS
 
@@ -72,7 +84,7 @@ Official references: [NetworkCapabilities](https://developer.android.com/referen
 
 ## Load model
 
-The local model uses a 300-second minimum between manual series per install and infrastructure group. One bounded series can send comparable DNS operations to the same group. The total remains at most 288 attempts/day per group and 4–144 per endpoint, with lower group caps of 120 for Google and 12 for Yandex. The shared installation budget is binding across groups. No catalog entry has background approval. [Series and budgets](PROBE_POLICY.md#планировщик-и-общий-бюджет).
+The local model uses a 300-second minimum between manual series per install and infrastructure group. One bounded series can send comparable DNS operations to the same group. DNS group caps are at most 288 attempts/day, with lower caps of 120 for Google and 12 for Yandex. The two new web transport groups each allow four attempts/day. The shared installation budget is binding across groups. No catalog entry has background approval. [Series and budgets](PROBE_POLICY.md#планировщик-и-общий-бюджет).
 
 | Installs | Requests/day per group | Average requests/s if spread evenly | Synchronized burst |
 | ---: | ---: | ---: | ---: |
@@ -108,26 +120,18 @@ These estimates exclude retries, redirects, TLS session resumption and OS-level 
 
 ## Russian manual verification scenario
 
-This is an owner-run, low-volume verification, not a production feature and not a load test. It is intentionally outside the app: manual checks use the shared execution gateway, but this independent verification is not a production feature and `INTERNET` is also used by the updater. Do not run it in a loop.
+Use the ordinary app and its explicit manual action. This is a low-volume owner-run measurement on physical Android.
 
-1. If the owner approves a small debug-only harness, use one physical Android device with a single **"Run once"** action. The current build has no such action; this is a proposed verification harness, not a shipped feature or part of this PR. No background worker, periodic job or automatic retry. Record the device, Android version and build hash.
-2. Cover one network per day: home Wi-Fi (for example Rostelecom), MTS mobile data, Beeline or MegaFon mobile data, and optionally Wi-Fi with an already-configured VPN exit outside Russia. Do not change carrier or VPN to evade a block. Record whether the public address is CGNAT, dedicated or VPN, and record the resolver assigned by DHCP.
-3. Before each run: force-stop the app, set Private DNS to Off, note the VPN state and wait 60 seconds after switching networks.
-4. Make one try per query with a 5-second timeout, in this order:
-   - `ya.ru A` and `ya.ru AAAA` via `77.88.8.8:53` (UDP) — 2 queries;
-   - `vk.com A` and `mail.ru A` via `77.88.8.8` (UDP) — 2 queries, **these are DNS queries to Yandex, not requests to the sites**;
-   - `ya.ru A` via DoH `https://common.dot.dns.yandex.net/dns-query` — 1 query;
-   - `ya.ru A` via DoT `common.dot.dns.yandex.net:853` — 1 query.
-   This is 6 DNS queries: four fit the Yandex UDP entry budget, and the DoH/DoT entries each get one. Do not resolve `ria.ru`, `gosuslugi.ru`, `sber.ru` or `rt.ru`: those targets are disabled and their DNS resolution is not approved. Do not open any HTTPS page in this scenario.
-5. Record: UTC and local time, carrier/Wi-Fi/VPN, region, network technology, public-IP type, local resolver, target, name/type, transport, DNS RCODE and answers, elapsed time, byte count, `Retry-After`, block page and notes. Do not store bodies, cookies, tokens or account data.
-6. Stop the run on a DNS timeout over 5 seconds, `SERVFAIL`, `REFUSED`, malformed/truncated response, an HTTP `403`/`429`/`503` from DoH with `Retry-After`, a block/CAPTCHA page, a TLS error, three consecutive failures, or any sign of rate limiting. End the run, wait at least 24 hours and report the exact values. Do not retry from another network to obtain a successful response.
-7. Never test login, API, payment or account pages. Do not scrape, crawl, scan ports, run zone transfers, loop, parallelize or load-test. Do not query private `10.x` carrier resolvers from outside their network, bypass blocks or use a VPN to "prove" Russian availability.
+1. Record device, OS, build commit, catalog version, local/UTC time, provider and connection type. Record the VPN, Private DNS, IP-family and NAT64 state when observable. Keep Russian Wi-Fi, Russian mobile and an optional VPN check as separate sessions. Allow the network and its context to settle after switching.
+2. Use the “Russia — network status” profile and confirm the displayed target list and coverage. Start one basic run from Overview while foreground monitoring is stopped. Use the extended option for a separately planned session when the DNS comparison is needed. Respect the per-install and endpoint cooldown. Do not repeat solely to obtain a different outcome.
+3. Open the saved report and record the session's context, coverage, protocol, observed stage, response code, available DNS facts, timing, and observed payload. Retain reasons for skipped steps and partial sessions. The app uses the shared execution gateway, admission ledger and the production runner path for every operation.
+4. Stop on rate limits, explicit anti-bot or access-denied responses. Preserve the observed status and known server retry deadline, and apply the ledger's cooldown. Do not follow unqualified redirects or probe disabled targets. Keep response bodies, certificates, cookies, account information and credentials out of the evidence.
 
-Budget: at most 12 DNS queries per day; no direct HTTP or HTTPS page requests (DoH is a DNS query carried over HTTPS). A single **"Run once"** session is one manual verification check; its fixed four UDP queries count against the UDP entry budget, and the 300-second entry interval applies between sessions, not between packets in that fixed set. Do not repeat a session within 24 hours. This is a one-time verification, not a monitoring schedule. It does not approve any endpoint for background use, and it does not turn a `DISABLED` or `UNVERIFIED` candidate into an approved target.
+The run uses the normal bounded series. A contract check on a workstation, an AVD or a VPN exit does not fill a Russian physical-network row. An observed DNS answer or successful TLS handshake says only what that stage measured.
 
 ## Decisions and maintenance
 
 - A catalog entry changes status only with a dated official source and a recorded decision. The verification date is not an expiry date; re-check terms before each release.
 - The catalog is versioned with the app. A problematic target can be disabled by an app update; there is no remote configuration or backend.
 - Promotion to `BACKGROUND_APPROVED` requires an explicit owner statement or an official terms page that clearly permits unattended third-party monitoring at the proposed rate. Technical availability alone is never enough.
-- The app exposes only the approved manual subset (Cloudflare, OpenDNS, Google, Yandex DNS); Quad9 is region-gated until #22 supplies a France gate. `DISABLED` and `UNVERIFIED` entries remain non-runnable.
+- The app exposes the approved manual subset (Cloudflare, OpenDNS, Google and Yandex DNS, Selectel TLS and GitHub HTTPS). Quad9 stays region-gated. `DISABLED` and `UNVERIFIED` entries remain non-runnable.

@@ -22,6 +22,7 @@ import io.github.chuck852.linksonda.domain.ProbeRevision
 import io.github.chuck852.linksonda.domain.ProbeResult
 import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.ProfileRepository
+import io.github.chuck852.linksonda.domain.ProfileTemplateLink
 import io.github.chuck852.linksonda.domain.ResultRepository
 import java.time.Clock
 import java.util.UUID
@@ -92,6 +93,7 @@ class RoomProfileRepository(
                         revision = config.revision.value,
                         position = position,
                         networkControl = config.id in profile.networkControlProbeIds,
+                        extended = config.id in profile.extendedProbeIds,
                         enabled = existing[config.id.value]?.enabled ?: (config.id !in profile.disabledProbeIds),
                         statusEpoch = existing[config.id.value]
                             ?.takeIf { samePolicy && it.revision == config.revision.value }?.statusEpoch
@@ -181,6 +183,8 @@ class RoomProfileRepository(
             ),
             disabledProbeIds = links.filterNot { it.enabled }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
             networkControlProbeIds = links.filter { it.networkControl }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
+            template = entity.templateLink?.let { storageJson.decodeFromString<ProfileTemplateLink>(it) },
+            extendedProbeIds = links.filter { it.extended }.mapTo(linkedSetOf()) { ProbeId(it.probeId) },
         )
         return StoredProfile(
             definition,
@@ -215,6 +219,7 @@ class RoomProfileRepository(
         notificationsEnabled = notifications.enabled,
         repeatIntervalMillis = notifications.repeatInterval?.inWholeMilliseconds,
         savedAt = clock.millis(),
+        templateLink = template?.let { storageJson.encodeToString(it) },
     )
 }
 

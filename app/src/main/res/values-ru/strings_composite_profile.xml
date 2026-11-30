@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_composite_russia">Россия — состояние сети</string>
+    <string name="profile_composite_choice_summary">Базовый и расширенный прогоны. Для части российских веб-направлений пока нет проверенных целей.</string>
+    <string name="profile_composite_select">Использовать и настроить профиль</string>
+    <string name="profile_composite_edit_instance">Открыть и настроить профиль</string>
+    <string name="profile_composite_coverage">Покрытие профиля</string>
+    <string name="profile_composite_coverage_summary">Базовый прогон: %1$d · Расширенный: %2$d</string>
+    <string name="profile_composite_region_note">Регион задаёт подбор целей. Измерения выполняются с этого устройства через текущую сеть.</string>
+    <string name="profile_composite_missing">Направления без включённой проверенной цели: %1$s</string>
+    <string name="profile_composite_template_version">Версия шаблона %1$d</string>
+    <string name="profile_composite_update_title">Доступна версия шаблона %1$d</string>
+    <string name="profile_composite_update_added">Будут добавлены выключенные проверки: %1$s</string>
+    <string name="profile_composite_update_retained">Сохранятся проверки с вашими настройками: %1$s</string>
+    <string name="profile_composite_apply_update">Применить обновление шаблона</string>
+    <string name="profile_composite_extended_only">Только в расширенном прогоне</string>
+    <string name="profile_composite_move_basic">Включить в базовый прогон</string>
+    <string name="profile_composite_move_extended">Перенести в расширенный прогон</string>
+    <string name="profile_composite_group_ru_public_web">российские публичные сайты</string>
+    <string name="profile_composite_group_ru_operator_web">цели из перечней операторов</string>
+    <string name="profile_composite_group_system_dns">системный DNS</string>
+    <string name="profile_composite_group_ru_hosting">TLS российского хостинга</string>
+    <string name="profile_composite_group_external_https">внешний HTTPS</string>
+    <string name="profile_composite_group_independent_dns">независимый DNS</string>
+</resources>

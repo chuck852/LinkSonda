@@ -1,0 +1,8 @@
+<resources>
+    <string name="composite_report_short_title">Отчёт</string>
+    <string name="composite_first_run_description">Редактируемый профиль для ограниченной проверки сети.</string>
+    <string name="composite_open_latest">Последний отчёт доступности</string>
+    <string name="composite_run_extended">Расширенная проверка</string>
+    <string name="composite_report_unavailable">Отчёт пока недоступен.</string>
+    <string name="composite_history_entry">%1$s · %2$s</string>
+</resources>

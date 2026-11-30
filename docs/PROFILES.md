@@ -9,7 +9,9 @@ Profiles are stored locally in Room and connected to the production UI. The scre
 - **Activate** stores the selected profile id in settings. It does not start monitoring.
 - **Delete** removes the profile and its checks from this device; deleting the active profile clears the selection.
 
-The built-in section exposes only verified `MANUAL_ONLY` presets from the checked-in `docs/endpoints/catalog.json`: Cloudflare, OpenDNS, Google and Yandex DNS. Quad9 remains unavailable until a France region gate exists; `DISABLED` and `UNVERIFIED` entries are never offered. The catalog is compiled into `catalog/BuiltInCatalog.kt` with the pinned `catalogVersion`, not fetched at runtime. Copying a preset creates a normal stored profile with new ids and no traffic. Public #20 owns endpoint verification; this integration does not promote any endpoint or start monitoring.
+The built-in section exposes qualified `MANUAL_ONLY` presets and the editable **Russia — network status** composition. The versioned template references typed catalog entries and the local system DNS check. Selecting it opens an existing editable instance or creates one, then activates the selected instance. The name selects a set of controls. Its region does not indicate where the device or route is located. Individual presets remain available. [Catalog and qualification](ENDPOINTS.md)
+
+Basic and extended membership is stored per check, independently of its control role and background approval. The editor recalculates coverage as enabled, exact qualifying components change. A newer template can be previewed and applied explicitly. Existing settings, edited and disabled checks, roles, removed-component decisions and history remain in the instance. Added checks start disabled.
 
 ## Defaults and inheritance
 
@@ -30,7 +32,7 @@ Copying is **snapshot inheritance**, not a live link. Every copied probe receive
 
 In Presets, open **Edit profile** and turn off the check in the Checks section. The setting is saved immediately for that profile. The check keeps its configuration, revision, group and history. Its details remain available, with Run again and the saved check's editor test disabled until it is turned back on.
 
-Profile runs exclude disabled checks before admission. A check still waiting for its turn is skipped if it has been turned off before its persisted state is checked. A check that has already passed that check can finish and save its observation. Cancel is still available while it runs. Disabled checks are excluded from profile and group availability and freshness summaries. Profiles with all checks disabled show an explicit empty execution state.
+Composite runs exclude checks that are disabled in their starting profile snapshot. Editing the instance changes the next plan. Saved retries and monitoring use the current enablement. Disabled checks are excluded from coverage totals and can be identified in a report. Profiles with all checks disabled show an explicit empty execution state.
 
 A user profile copy starts with the source's switch settings and gets its own probe IDs. Later changes apply only to the edited profile. Built-in presets are enabled by default when copied.
 
@@ -47,7 +49,7 @@ Groups are created with their first check. A group can be renamed; it disappears
 - With no active profile, Overview and Checks show a path to **Open profiles**; no group, check or result is invented.
 - A profile with no checks keeps honest empty states in Overview, Checks and the profile editor.
 - If a selected profile was deleted or is no longer present, the stale selection resolves to no active profile rather than a fabricated one.
-- First run lists the stored profiles and their check count/interval. Choosing a profile saves its id; choosing manual checks keeps the selection empty. Neither choice starts monitoring.
+- First run offers the composite template and stored profiles. Choosing a template creates and selects an instance. Choosing manual checks keeps the selection empty. Selecting a profile sends no traffic and starts no monitoring.
 - A check editor opened from a profile targets that profile, including a profile that is not active.
 
 Saving, copying or activating a profile starts no requests or background work. The overview shows the active profile's saved results. A manual run or an explicit editor test uses the shared admission controller.

@@ -237,6 +237,8 @@ private val catalogAliases: Map<String, Set<String>> = mapOf(
     "adguard-dns" to setOf("94.140.14.14", "94.140.14.140", "94.140.14.141", "dns.adguard-dns.com"),
     "android-system-validation" to setOf("connectivitycheck.gstatic.com", "www.google.com"),
     "microsoft-ncsi" to setOf("www.msftconnecttest.com", "www.msftncsi.com", "dns.msftncsi.com"),
+    BuiltInCatalog.SELECTEL_SPEEDTEST_GROUP to setOf("speedtest.selectel.ru"),
+    BuiltInCatalog.GITHUB_REST_META_GROUP to setOf("api.github.com"),
     "ru-web-controls" to setOf(
         "ya.ru", "vk.com", "mail.ru", "gosuslugi.ru", "www.gosuslugi.ru", "ria.ru", "rt.ru", "sber.ru",
     ),

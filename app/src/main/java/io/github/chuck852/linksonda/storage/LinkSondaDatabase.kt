@@ -17,8 +17,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProbeResultEntity::class,
         IncidentEntity::class,
         ProbeStatusEntity::class,
+        CompositeRunEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -29,8 +30,24 @@ abstract class LinkSondaDatabase : RoomDatabase() {
     abstract fun probeResultDao(): ProbeResultDao
     abstract fun incidentDao(): IncidentDao
     internal abstract fun probeStatusDao(): ProbeStatusDao
+    internal abstract fun compositeRunDao(): CompositeRunDao
 
     companion object {
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profiles ADD COLUMN template_link TEXT")
+                db.execSQL("ALTER TABLE profile_probes ADD COLUMN extended INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS composite_runs (" +
+                        "id TEXT NOT NULL PRIMARY KEY, profile_id TEXT NOT NULL, origin TEXT NOT NULL, " +
+                        "started_at INTEGER NOT NULL, state TEXT NOT NULL, record TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_composite_runs_profile_id_started_at " +
+                        "ON composite_runs (profile_id, started_at)",
+                )
+            }
+        }
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE profile_probes ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
