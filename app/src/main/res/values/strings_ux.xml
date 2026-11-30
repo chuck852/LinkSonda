@@ -4,9 +4,9 @@
     <string name="disclosure_collapsed">Collapsed</string>
     <string name="overview_measurement_point_android">This phone · %1$s</string>
     <string name="overview_network_resources">Network diagnostics</string>
-    <string name="overview_approved_resources">Your approved HTTPS resources</string>
+    <string name="overview_other_resources">Other resources</string>
     <string name="overview_check_network">Check network</string>
-    <string name="overview_run_resources">Check your resources</string>
+    <string name="overview_run_resources">Check resources</string>
     <string name="overview_cancel_check">Cancel network check</string>
     <string name="overview_monitoring_status_label">Confirmed monitoring status</string>
     <string name="overview_monitoring_confirmed">Confirmed status · %1$s</string>
@@ -35,4 +35,6 @@
     <string name="first_run_updates_short">Check GitHub Releases daily for a newer signed version.</string>
     <string name="detail_remote_peer">Connection peer IP</string>
     <string name="detail_proxy_peer">Proxy peer IP</string>
+    <string name="editor_network_control">Use as a network control</string>
+    <string name="check_network_control_role">Network control</string>
 </resources>

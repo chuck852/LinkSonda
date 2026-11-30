@@ -66,6 +66,7 @@ data class ProfileProbeEntity(
     val position: Int,
     @ColumnInfo(defaultValue = "1") val enabled: Boolean,
     @ColumnInfo(name = "status_epoch", defaultValue = "''") val statusEpoch: String = "",
+    @ColumnInfo(name = "network_control", defaultValue = "0") val networkControl: Boolean = false,
 )
 
 @Entity(

@@ -55,12 +55,14 @@ data class MonitoringProfile(
     val thresholds: AlertThresholds,
     val notifications: NotificationSettings,
     val disabledProbeIds: Set<ProbeId> = emptySet(),
+    val networkControlProbeIds: Set<ProbeId> = emptySet(),
 ) {
     init {
         require(name.isNotBlank())
         val configuredIds = preset.probes.map { it.id }.toSet()
         require(groups.all { configuredIds.containsAll(it.probeIds) })
         require(configuredIds.containsAll(disabledProbeIds)) { "Disabled probes must belong to the profile" }
+        require(configuredIds.containsAll(networkControlProbeIds)) { "Network controls must belong to the profile" }
         require(groups.map { it.name }.distinct().size == groups.size) { "Group names must be unique" }
     }
 }

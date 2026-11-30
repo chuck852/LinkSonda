@@ -43,7 +43,7 @@ fun MonitoringProfile.toOverviewUiState(
     statusHistory: ProfileStatusHistory? = null,
     networkKnownOffline: Boolean = false,
     manualRunning: Set<ProbeKey> = emptySet(),
-    approvedResourceIds: Set<ProbeId> = emptySet(),
+    approvedHttpsProbeIds: Set<ProbeId> = emptySet(),
 ): OverviewUiState {
     val reductions = statusHistory?.takeIf { it.profileId == id && it.networkId == network?.id }
         ?.reductions.orEmpty()
@@ -80,7 +80,8 @@ fun MonitoringProfile.toOverviewUiState(
                 groupName = name,
                 isEnabled = enabled,
                 measurement = if (raw.lastCompleted != null || raw.lastSkipped != null) raw else reduction?.state ?: raw,
-                approvedResource = config.id in approvedResourceIds,
+                isNetworkControl = config.id in networkControlProbeIds,
+                isBackgroundHttpsApproved = config.id in approvedHttpsProbeIds,
             )
         }
         groups += groupSummary(id, name, items)
@@ -92,7 +93,7 @@ fun MonitoringProfile.toOverviewUiState(
     }
     addGroup(UNGROUPED_GROUP_ID, ungroupedGroupName, preset.probes.filterNot { it.id in assigned })
 
-    val networkProbes = probes.filterNot { it.approvedResource }
+    val networkProbes = probes.filter { it.isNetworkControl }
     val profileSummary = aggregateProbeAvailability(networkProbes.map { it.availability() })
     val lastUpdatedSecondsAgo = networkProbes.asSequence().filter { it.isEnabled }
         .mapNotNull { reductions[it.key]?.lastEvidenceAt }.maxOrNull()?.let {

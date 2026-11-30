@@ -13,6 +13,7 @@ data class ProbeDraft(
     val config: ProbeConfig,
     val groupId: String,
     val groupName: String,
+    val networkControl: Boolean = false,
 ) {
     init {
         require(groupId.isNotBlank() && groupName.isNotBlank())

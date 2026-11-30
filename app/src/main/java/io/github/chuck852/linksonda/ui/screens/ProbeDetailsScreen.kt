@@ -98,9 +98,9 @@ fun ProbeDetailsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (item.approvedResource) {
+                if (item.isNetworkControl) {
                     Text(
-                        stringResource(R.string.overview_approved_resources),
+                        stringResource(R.string.check_network_control_role),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -144,7 +144,7 @@ fun ProbeDetailsScreen(
                         val assessment = produceState<ProbeEditorAvailability?>(null, item.key, assessRequest) {
                             value = assessRequest(item.config)
                         }.value
-                        val interval = if (item.approvedResource) {
+                        val interval = if (item.isBackgroundHttpsApproved) {
                             assessment?.background?.effectiveInterval
                         } else {
                             assessment?.manual?.effectiveInterval

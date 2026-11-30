@@ -82,7 +82,8 @@ data class ProbeListItem(
     val confirmedStatus: ProbeStatus = ProbeStatus.UNKNOWN,
     val evidenceFreshness: ProbeFreshness = ProbeFreshness.MISSING,
     val measurement: ProbeState = state,
-    val approvedResource: Boolean = false,
+    val isNetworkControl: Boolean = false,
+    val isBackgroundHttpsApproved: Boolean = false,
 ) {
     init {
         require(groupId.isNotBlank() && groupName.isNotBlank())

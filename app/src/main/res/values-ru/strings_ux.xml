@@ -4,9 +4,9 @@
     <string name="disclosure_collapsed">Свёрнуто</string>
     <string name="overview_measurement_point_android">Этот телефон · %1$s</string>
     <string name="overview_network_resources">Диагностика сети</string>
-    <string name="overview_approved_resources">Ваши одобренные HTTPS-ресурсы</string>
+    <string name="overview_other_resources">Отдельные ресурсы</string>
     <string name="overview_check_network">Проверить сеть</string>
-    <string name="overview_run_resources">Проверить свои ресурсы</string>
+    <string name="overview_run_resources">Проверить ресурсы</string>
     <string name="overview_cancel_check">Отменить проверку</string>
     <string name="overview_monitoring_status_label">Подтверждённый статус мониторинга</string>
     <string name="overview_monitoring_confirmed">Подтверждённый статус · %1$s</string>
@@ -39,4 +39,6 @@
     <string name="first_run_updates_short">Ежедневно проверять наличие новой подписанной версии в GitHub Releases.</string>
     <string name="detail_remote_peer">IP соединения</string>
     <string name="detail_proxy_peer">IP прокси</string>
+    <string name="editor_network_control">Учитывать в оценке сети</string>
+    <string name="check_network_control_role">Сетевой контроль</string>
 </resources>

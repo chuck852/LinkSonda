@@ -163,7 +163,7 @@ internal fun LinkSondaApp(
 ) {
     val ungroupedGroupName = stringResource(R.string.profile_group_ungrouped)
     val activeStoredProfile = profiles.firstOrNull { it.id.value == settings.selectedProfileId }
-    val approvedResourceIds = remember(activeStoredProfile, approvedHttpsKeys, httpsApprovalTarget) {
+    val approvedHttpsProbeIds = remember(activeStoredProfile, approvedHttpsKeys, httpsApprovalTarget) {
         activeStoredProfile?.preset?.probes.orEmpty().mapNotNull { config ->
             config.id.takeIf { httpsApprovalTarget(config)?.targetKey?.let(approvedHttpsKeys::contains) == true }
         }.toSet()
@@ -186,7 +186,7 @@ internal fun LinkSondaApp(
         monitoringState?.phase,
         monitoringEligible,
         profileStatus,
-        approvedResourceIds,
+        approvedHttpsProbeIds,
         now,
     ) {
         if (overviewState.isDemo) {
@@ -201,7 +201,7 @@ internal fun LinkSondaApp(
                 profileStatus,
                 networkKnownOffline,
                 executionState?.manualRunningFor(activeStoredProfile.id).orEmpty(),
-                approvedResourceIds,
+                approvedHttpsProbeIds,
             )?.copy(monitoring = when (monitoringState?.phase) {
                 MonitoringPhase.RUNNING -> OverviewMonitoring.RUNNING
                 MonitoringPhase.PAUSED -> OverviewMonitoring.PAUSED
@@ -548,7 +548,9 @@ internal fun LinkSondaApp(
                     editorBusy = true
                     editorStatus = null
                     val saved = try {
-                        val updated = targetProfile.addOrReplaceProbe(draft.config, draft.groupName)
+                        val updated = targetProfile.addOrReplaceProbe(
+                            draft.config, draft.groupName, networkControl = draft.networkControl,
+                        )
                         if (profileSaver(updated)) draft.config else null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -778,10 +780,13 @@ internal fun LinkSondaApp(
                                 route.probeId,
                                 route.initialProtocol,
                                 item?.key,
+                                item?.isNetworkControl,
                                 defaultGroup?.id,
                             ) {
                                 if (item != null) {
-                                    ProbeEditorState.from(item.config, item.groupId, item.groupName)
+                                    ProbeEditorState.from(
+                                        item.config, item.groupId, item.groupName, item.isNetworkControl,
+                                    )
                                 } else {
                                     ProbeEditorState.forNew(
                                         probeId = newProbeId,

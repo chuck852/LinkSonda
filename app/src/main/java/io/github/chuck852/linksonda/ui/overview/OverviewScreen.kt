@@ -69,13 +69,13 @@ fun OverviewScreen(
     modifier: Modifier = Modifier,
     onProbeClick: ((ProbeListItem) -> Unit)? = null,
 ) {
-    val resources = state.probes.filter { it.isEnabled }.sortedBy { it.observedResult.ordinal }
-    val (approved, network) = resources.partition { it.approvedResource }
+    val visible = state.probes.filter { it.isEnabled }.sortedBy { it.observedResult.ordinal }
+    val (network, resources) = visible.partition { it.isNetworkControl }
     Column(modifier = modifier.fillMaxSize()) {
         if (state.activeProfile != null) {
             ManualCheckAction(
                 state = state.manualCheck,
-                approvedOnly = approved.isNotEmpty() && network.isEmpty(),
+                resourcesOnly = resources.isNotEmpty() && network.isEmpty(),
                 onRun = onRunManualCheck,
                 onCancel = onCancelManualCheck,
             )
@@ -86,7 +86,7 @@ fun OverviewScreen(
             verticalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
         ) {
             if (state.isDemo) item("demo") { DemoBanner() }
-            item("summary") { CurrentReading(state, network.ifEmpty { approved }, onOpenProfiles) }
+            item("summary") { CurrentReading(state, network.ifEmpty { resources }, onOpenProfiles) }
 
             if (monitoringContent != null && !state.isDemo && state.activeProfile != null) {
                 item("monitoring") {
@@ -125,9 +125,9 @@ fun OverviewScreen(
                         ObservedResourceCard(probe, onProbeClick)
                     }
                 }
-                if (approved.isNotEmpty()) {
-                    item("approved-title") { SectionHeader(stringResource(R.string.overview_approved_resources)) }
-                    items(approved, key = { "resource:${it.id.value}" }) { probe ->
+                if (resources.isNotEmpty()) {
+                    item("resources-title") { SectionHeader(stringResource(R.string.overview_other_resources)) }
+                    items(resources, key = { "resource:${it.id.value}" }) { probe ->
                         ObservedResourceCard(probe, onProbeClick)
                     }
                 }
@@ -344,7 +344,7 @@ private fun AvailabilityBar(statuses: List<ProbeStatus>, totalProbes: Int) {
 @Composable
 private fun ManualCheckAction(
     state: ManualCheckState,
-    approvedOnly: Boolean,
+    resourcesOnly: Boolean,
     onRun: (() -> Unit)?,
     onCancel: (() -> Unit)?,
 ) {
@@ -352,7 +352,7 @@ private fun ManualCheckAction(
     val onClick = if (isRunning) onCancel else onRun
     val label = when {
         isRunning -> R.string.overview_cancel_check
-        approvedOnly -> R.string.overview_run_resources
+        resourcesOnly -> R.string.overview_run_resources
         else -> R.string.overview_check_network
     }
     Button(

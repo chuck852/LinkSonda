@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -201,7 +204,7 @@ fun ProbeEditorScreen(
                     showValidation = true
                     val config = validation.config
                     if (config != null) {
-                        onSave(ProbeDraft(config, state.groupId, state.groupName))
+                        onSave(ProbeDraft(config, state.groupId, state.groupName, state.networkControl))
                     } else if (validation.errors.keys.any { it in ADVANCED_FIELDS }) {
                         showAdvanced = true
                     }
@@ -293,6 +296,21 @@ private fun BasicsCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = LinkSondaSpacing.minTouchTarget)
+                .toggleable(
+                    value = state.networkControl,
+                    role = Role.Switch,
+                    onValueChange = { onStateChange(state.copy(networkControl = it)) },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LinkSondaSpacing.small),
+        ) {
+            Text(stringResource(R.string.editor_network_control), modifier = Modifier.weight(1f))
+            Switch(checked = state.networkControl, onCheckedChange = null)
+        }
         EditorDropdown(
             label = stringResource(R.string.editor_protocol_label),
             value = stringResource(state.protocol.label()),

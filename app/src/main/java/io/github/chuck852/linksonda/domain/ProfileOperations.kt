@@ -57,11 +57,16 @@ fun copyMonitoringProfile(
         thresholds = source.thresholds,
         notifications = source.notifications,
         disabledProbeIds = source.disabledProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
+        networkControlProbeIds = source.networkControlProbeIds.mapTo(linkedSetOf(), probeIds::getValue),
     )
 }
 
 /** Add a check or replace it by id and put it in exactly one group. */
-fun MonitoringProfile.addOrReplaceProbe(config: ProbeConfig, groupName: String): MonitoringProfile {
+fun MonitoringProfile.addOrReplaceProbe(
+    config: ProbeConfig,
+    groupName: String,
+    networkControl: Boolean = config.id in networkControlProbeIds,
+): MonitoringProfile {
     val name = groupName.trim()
     require(name.isNotBlank())
     val probes = if (preset.probes.any { it.id == config.id }) {
@@ -85,7 +90,11 @@ fun MonitoringProfile.addOrReplaceProbe(config: ProbeConfig, groupName: String):
     } else {
         groupsWithoutProbe + ProbeGroup(name, setOf(config.id))
     }
-    return copy(preset = preset.copy(probes = probes), groups = updatedGroups)
+    return copy(
+        preset = preset.copy(probes = probes),
+        groups = updatedGroups,
+        networkControlProbeIds = if (networkControl) networkControlProbeIds + config.id else networkControlProbeIds - config.id,
+    )
 }
 
 /** Remove a check; a group disappears with its last member. */
@@ -99,6 +108,7 @@ fun MonitoringProfile.removeProbe(probeId: ProbeId): MonitoringProfile {
         preset = preset.copy(probes = probes),
         groups = groups,
         disabledProbeIds = disabledProbeIds - probeId,
+        networkControlProbeIds = networkControlProbeIds - probeId,
     )
 }
 

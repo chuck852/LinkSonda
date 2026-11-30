@@ -42,7 +42,7 @@ internal fun MonitoringProfile.diagnosticVersion(): String {
         digest.update(bytes)
     }
 
-    add("profile-v1")
+    add("profile-v2")
     add(id.value)
     add(name)
     add(preset.id)
@@ -53,6 +53,7 @@ internal fun MonitoringProfile.diagnosticVersion(): String {
         add(probe.revision.value.toString())
         add(probe.name)
         add((probe.id !in disabledProbeIds).toString())
+        add((probe.id in networkControlProbeIds).toString())
     }
     add(groups.size.toString())
     groups.forEach { group ->

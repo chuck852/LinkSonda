@@ -3,6 +3,8 @@ package io.github.chuck852.linksonda.ui.profiles
 import io.github.chuck852.linksonda.domain.AggregateStatus
 import io.github.chuck852.linksonda.domain.AlertThresholds
 import io.github.chuck852.linksonda.domain.FailureReason
+import io.github.chuck852.linksonda.domain.HttpExpectation
+import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.MonitoringProfile
@@ -32,12 +34,15 @@ import io.github.chuck852.linksonda.domain.ProfileId
 import io.github.chuck852.linksonda.domain.RestrictionReason
 import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.SocketEndpoint
+import io.github.chuck852.linksonda.domain.addOrReplaceProbe
 import io.github.chuck852.linksonda.domain.reduceProbeStatus
 import io.github.chuck852.linksonda.storage.ProfileStatusHistory
 import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 import io.github.chuck852.linksonda.ui.overview.ManualCheckState
 import io.github.chuck852.linksonda.ui.overview.OverviewFreshness
 import io.github.chuck852.linksonda.ui.overview.OverviewMonitoring
+import io.github.chuck852.linksonda.ui.theme.LinkSondaPalettes
+import java.net.URI
 import java.time.Instant
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -68,7 +73,98 @@ class ProfileOverviewTest {
         schedule = MonitoringSchedule(5.minutes, 2),
         thresholds = AlertThresholds(3, 2),
         notifications = NotificationSettings(false),
+        networkControlProbeIds = setOf(tcp.id, dns.id),
     )
+
+    @Test
+    fun revokingHttpsApprovalPreservesTheNetworkAggregateAndPalette() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val own = ProbeConfig(
+            ProbeId("own-https"),
+            "Own HTTPS",
+            ProbeRequest.Http(URI("https://own.example.test/health"), HttpMethod.GET, HttpExpectation(200..299)),
+            5.seconds,
+        )
+        val configured = profile.copy(
+            preset = profile.preset.copy(probes = listOf(tcp, own)),
+            networkControlProbeIds = setOf(tcp.id),
+        )
+        val checkpoint = checkpointOf(listOf(completed(tcp, ProbeOutcome.Matched, now)) + failureStreak(own, now))
+        fun project(approved: Set<ProbeId>) = configured.toOverviewUiState(
+            "Other checks", now = now, network = testNetwork(now), statusHistory = checkpoint,
+            approvedHttpsProbeIds = approved,
+        )
+
+        val approved = project(setOf(own.id))
+        val revoked = project(emptySet())
+        val reapproved = project(setOf(own.id))
+        assertEquals(approved, reapproved)
+        assertTrue(requireNotNull(approved.probe(own.id)).isBackgroundHttpsApproved)
+        assertFalse(requireNotNull(revoked.probe(own.id)).isBackgroundHttpsApproved)
+        assertFalse(requireNotNull(approved.probe(own.id)).isNetworkControl)
+        assertFalse(requireNotNull(revoked.probe(own.id)).isNetworkControl)
+        assertEquals(ProbeStatus.DOWN, approved.probe(own.id)?.confirmedStatus)
+        assertEquals(ProbeStatus.DOWN, revoked.probe(own.id)?.confirmedStatus)
+        assertEquals(AggregateStatus.AVAILABLE, approved.aggregateStatus)
+        assertEquals(approved.aggregateStatus, revoked.aggregateStatus)
+        assertEquals(
+            LinkSondaPalettes.adaptive(approved.aggregateStatus, dark = false).primary,
+            LinkSondaPalettes.adaptive(revoked.aggregateStatus, dark = false).primary,
+        )
+    }
+
+    @Test
+    fun onlyExplicitControlsAffectTheNetworkWithUnapprovedTcpHttpAndHttpsResources() {
+        val now = Instant.parse("2026-11-29T12:00:00Z")
+        val resources = listOf(
+            ProbeConfig(ProbeId("own-tcp"), "Own TCP", ProbeRequest.TcpConnect(SocketEndpoint("own.example.test", 443)), 5.seconds),
+            ProbeConfig(ProbeId("own-http"), "Own HTTP", ProbeRequest.Http(
+                URI("http://own.example.test/health"), HttpMethod.GET, HttpExpectation(200..299),
+            ), 5.seconds),
+            ProbeConfig(ProbeId("own-https"), "Own HTTPS", ProbeRequest.Http(
+                URI("https://own.example.test/health"), HttpMethod.GET, HttpExpectation(200..299),
+            ), 5.seconds),
+        )
+        val configured = profile.copy(
+            preset = profile.preset.copy(probes = listOf(tcp) + resources),
+            networkControlProbeIds = setOf(tcp.id),
+        )
+        val checkpoint = checkpointOf(listOf(completed(tcp, ProbeOutcome.Matched, now)) +
+            resources.flatMap { failureStreak(it, now) })
+        fun project(source: MonitoringProfile, approved: Set<ProbeId> = emptySet()) = source.toOverviewUiState(
+            "Other checks", now = now, network = testNetwork(now), statusHistory = checkpoint,
+            approvedHttpsProbeIds = approved,
+        )
+
+        val separate = project(configured)
+        assertEquals(setOf(tcp.id), separate.probes.filter { it.isNetworkControl }.map { it.id }.toSet())
+        assertEquals(resources.map { it.id }.toSet(), separate.probes.filterNot { it.isNetworkControl }.map { it.id }.toSet())
+        assertTrue(resources.all { separate.probe(it.id)?.confirmedStatus == ProbeStatus.DOWN })
+        assertEquals(AggregateStatus.AVAILABLE, separate.aggregateStatus)
+        assertEquals(AggregateStatus.UNKNOWN, project(configured.copy(networkControlProbeIds = emptySet())).aggregateStatus)
+
+        for (resource in resources) {
+            val promoted = configured.addOrReplaceProbe(resource, "Web", networkControl = true)
+            val promotedState = project(promoted)
+            assertEquals(setOf(tcp.id, resource.id), promotedState.probes.filter { it.isNetworkControl }.map { it.id }.toSet())
+            assertEquals(AggregateStatus.PARTIAL, promotedState.aggregateStatus)
+            val demoted = promoted.addOrReplaceProbe(resource, "Web", networkControl = false)
+            assertEquals(AggregateStatus.AVAILABLE, project(demoted).aggregateStatus)
+        }
+
+        val https = resources.last()
+        val httpsControl = configured.addOrReplaceProbe(https, "Web", networkControl = true)
+        val approved = project(httpsControl, setOf(https.id))
+        val revoked = project(httpsControl)
+        assertEquals(AggregateStatus.PARTIAL, approved.aggregateStatus)
+        assertEquals(approved.aggregateStatus, revoked.aggregateStatus)
+        assertTrue(requireNotNull(approved.probe(https.id)).isNetworkControl)
+        assertTrue(requireNotNull(revoked.probe(https.id)).isNetworkControl)
+        assertEquals(
+            LinkSondaPalettes.adaptive(approved.aggregateStatus, dark = false).primary,
+            LinkSondaPalettes.adaptive(revoked.aggregateStatus, dark = false).primary,
+        )
+    }
 
     @Test
     fun mapsStoredProfileWithoutInventingResults() {
