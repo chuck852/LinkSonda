@@ -5,7 +5,7 @@
     <string name="profile_composite_select">Use and edit profile</string>
     <string name="profile_composite_edit_instance">Open and edit profile</string>
     <string name="profile_composite_coverage">Profile coverage</string>
-    <string name="profile_composite_coverage_summary">Basic %1$d · Extended %2$d configured checks</string>
+    <string name="profile_composite_coverage_summary">Basic: %1$d · Extended: %2$d</string>
     <string name="profile_composite_region_note">The region defines the choice of targets. The measurement uses this device and its current network.</string>
     <string name="profile_composite_missing">Directions without an enabled qualified control: %1$s</string>
     <string name="profile_composite_template_version">Template version %1$d</string>

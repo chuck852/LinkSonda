@@ -62,8 +62,8 @@ fun CompositeReportScreen(
     history: List<CompositeRun>,
     now: Instant,
     onRepeat: (() -> Unit)?,
-    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onCancel: (() -> Unit)? = null,
 ) {
     val report = remember(run, history, now) { buildCompositeReport(run, history, now) }
     val running = run.record.state == CompositeRunState.RUNNING

@@ -6,10 +6,12 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.chuck852.linksonda.domain.CompositeComponent
 import io.github.chuck852.linksonda.domain.CompositeCost
+import io.github.chuck852.linksonda.domain.CompositeOmission
 import io.github.chuck852.linksonda.domain.CompositePlan
 import io.github.chuck852.linksonda.domain.CompositeRunMode
 import io.github.chuck852.linksonda.domain.CompositeRunRecord
 import io.github.chuck852.linksonda.domain.CompositeRunState
+import io.github.chuck852.linksonda.domain.CompositeUnmeasured
 import io.github.chuck852.linksonda.domain.DiagnosticSession
 import io.github.chuck852.linksonda.domain.MeasurementOrigin
 import io.github.chuck852.linksonda.domain.MeasurementPoint
@@ -368,7 +370,10 @@ class RoomStorageTest {
         val snapshot = CompositePlan(
             profileName = original.name,
             mode = CompositeRunMode.BASIC,
-            components = listOf(CompositeComponent(tcp.key, tcp.name, "Web", true)),
+            components = listOf(
+                CompositeComponent(tcp.key, tcp.name, "Web", true),
+                CompositeComponent(StorageFixtures.dns.key, StorageFixtures.dns.name, null, true),
+            ),
             cost = CompositeCost(1, 5000, 0),
         )
         val report = CompositeRunRecord(session, snapshot, CompositeRunState.RUNNING)
@@ -419,6 +424,10 @@ class RoomStorageTest {
                 val reports = RoomCompositeRunRepository(reopened)
                 val saved = reports.observeRecent().first().single()
                 assertEquals(CompositeRunState.INTERRUPTED, saved.record.state)
+                assertEquals(
+                    listOf(CompositeUnmeasured(StorageFixtures.dns.key, CompositeOmission.EXECUTOR_LOST)),
+                    saved.record.unmeasured,
+                )
                 assertEquals(original.name, saved.record.plan.profileName)
                 assertEquals(listOf(result), saved.results)
                 HistoryMaintenance(reopened).clearHistory()
