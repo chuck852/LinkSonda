@@ -93,6 +93,8 @@ sealed interface ProbeResult {
     @Contextual val recordedAt: Instant
     val networkAtRun: NetworkSnapshot?
     val executionMode: ProbeMode?
+    val diagnosticSession: DiagnosticSession?
+    val diagnosticFacts: DiagnosticFacts?
 
     @Serializable
     @SerialName("completed")
@@ -104,10 +106,12 @@ sealed interface ProbeResult {
         val observations: ProbeObservations = ProbeObservations(),
         override val networkAtRun: NetworkSnapshot? = null,
         override val executionMode: ProbeMode? = null,
+        override val diagnosticSession: DiagnosticSession? = null,
+        override val diagnosticFacts: DiagnosticFacts? = null,
     ) : ProbeResult {
         init {
-            require(context.networkId != null)
-            require(networkAtRun == null || networkAtRun.id == context.networkId)
+            require(context.networkId != null || diagnosticSession?.point?.origin == MeasurementOrigin.SSH_HOST)
+            validateNetwork()
         }
     }
 
@@ -120,8 +124,10 @@ sealed interface ProbeResult {
         @Contextual val nextAllowedAt: Instant? = null,
         override val networkAtRun: NetworkSnapshot? = null,
         override val executionMode: ProbeMode? = null,
+        override val diagnosticSession: DiagnosticSession? = null,
+        override val diagnosticFacts: DiagnosticFacts? = null,
     ) : ProbeResult {
-        init { require(networkAtRun == null || networkAtRun.id == context.networkId) }
+        init { validateNetwork() }
     }
 }
 
@@ -144,4 +150,12 @@ data class ProbeState(
         require((lastCompleted == null) == (freshness == ProbeFreshness.MISSING))
         require(lastCompleted != null || status == ProbeStatus.UNKNOWN)
     }
+}
+
+private fun ProbeResult.validateNetwork() {
+    require(networkAtRun == null || networkAtRun?.id == context.networkId)
+    val session = diagnosticSession
+    require(session == null || session.network?.id == context.networkId)
+    require(session == null || networkAtRun == null || session.network == networkAtRun)
+    require(session?.mode == null || executionMode == null || session.mode == executionMode)
 }

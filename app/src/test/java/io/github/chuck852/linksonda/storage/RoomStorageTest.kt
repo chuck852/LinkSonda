@@ -249,7 +249,7 @@ class RoomStorageTest {
             }
 
             fun openMigrated() = Room.databaseBuilder(context, LinkSondaDatabase::class.java, databaseName)
-                .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3)
+                .addMigrations(LinkSondaDatabase.MIGRATION_1_2, LinkSondaDatabase.MIGRATION_2_3, LinkSondaDatabase.MIGRATION_3_4)
                 .build()
 
             val migrated = openMigrated()
@@ -337,11 +337,15 @@ class RoomStorageTest {
                 )
             }
         }
+        val legacyResult = JSONObject(converters.resultToString(result)).apply {
+            remove("diagnosticSession")
+            remove("diagnosticFacts")
+        }
         db.execSQL(
             "INSERT INTO probe_results (probe_id, revision, network_id, recorded_at, result) VALUES (?, ?, ?, ?, ?)",
             arrayOf<Any?>(
                 result.context.probe.id.value, result.context.probe.revision.value,
-                result.context.networkId?.value, result.recordedAt.toEpochMilli(), converters.resultToString(result),
+                result.context.networkId?.value, result.recordedAt.toEpochMilli(), legacyResult.toString(),
             ),
         )
     }

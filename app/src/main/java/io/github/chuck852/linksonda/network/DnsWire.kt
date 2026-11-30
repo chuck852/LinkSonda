@@ -1,19 +1,25 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.domain.DiagnosticGap
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DnsAnswerFact
+import io.github.chuck852.linksonda.domain.DnsFact
 import io.github.chuck852.linksonda.domain.DnsQuestion
 import java.io.ByteArrayOutputStream
 import java.net.IDN
+import java.net.InetAddress
 
 /**
  * Facts observed in a DNS response. [answerCount] is the number of complete answer records
  * actually parsed; [matchingAnswerCount] additionally requires class IN and an owner reachable
- * from the question through a CNAME chain. TTLs and record data are intentionally not persisted.
+ * from the question through a CNAME chain. Persisted facts include bounded A, AAAA and CNAME data.
  */
 internal data class DnsMessage(
     val responseCode: Int,
     val answerCount: Int,
     val truncated: Boolean,
     val matchingAnswerCount: Int,
+    val facts: DnsFact,
 )
 
 internal class MalformedDnsResponseException(message: String) : Exception(message)
@@ -68,27 +74,19 @@ internal object DnsWire {
 
         val baseRcode = flags and 0x0F
         val truncated = flags and 0x0200 != 0
-        if (truncated) {
-            // A TC message can end inside a section. Count only complete answer records; the TCP
-            // retry performs full validation and supplies the final facts.
-            var parsedAnswers = 0
-            var answerOffset = offset
-            repeat(answerCount) {
-                answerOffset = try {
-                    parseRecord(bytes, answerOffset).nextOffset
-                } catch (error: MalformedDnsResponseException) {
-                    return DnsMessage(baseRcode, parsedAnswers, true, matchingAnswerCount = 0)
-                }
-                parsedAnswers++
-            }
-            return DnsMessage(baseRcode, parsedAnswers, true, matchingAnswerCount = 0)
-        }
-
-        val answers = ArrayList<ParsedRecord>(answerCount)
+        val answers = ArrayList<ParsedRecord>(minOf(answerCount, bytes.size / 11))
         repeat(answerCount) {
-            val record = parseRecord(bytes, offset)
+            val record = try {
+                parseRecord(bytes, offset)
+            } catch (invalid: MalformedDnsResponseException) {
+                if (!truncated) throw invalid
+                return DnsMessage(baseRcode, answers.size, true, 0, facts(bytes, expected, flags, baseRcode, answers))
+            }
             answers.add(record)
             offset = record.nextOffset
+        }
+        if (truncated) {
+            return DnsMessage(baseRcode, answers.size, true, 0, facts(bytes, expected, flags, baseRcode, answers))
         }
         repeat(authorityCount) { offset = parseRecord(bytes, offset).nextOffset }
 
@@ -117,6 +115,38 @@ internal object DnsWire {
             answerCount = answers.size,
             truncated = false,
             matchingAnswerCount = matchingAnswerCount,
+            facts = facts(bytes, expected, flags, (extendedRcode shl 4) or baseRcode, answers),
+        )
+    }
+
+    private fun facts(
+        bytes: ByteArray,
+        question: DnsQuestion,
+        flags: Int,
+        rcode: Int,
+        answers: List<ParsedRecord>,
+    ): DnsFact {
+        val candidates = answers.filter { it.recordClass == CLASS_IN && it.type in SUPPORTED_FACT_RECORDS }
+        val records = candidates.take(MAX_FACT_RECORDS).mapNotNull { record ->
+            val value = when (record.type) {
+                TYPE_A, TYPE_AAAA -> InetAddress.getByAddress(
+                    bytes.copyOfRange(record.dataOffset, record.dataOffset + record.dataLength),
+                ).observedIp()
+                else -> runCatching { readName(bytes, record.dataOffset) }.getOrNull()
+                    ?.takeIf { it.nextOffset == record.dataOffset + record.dataLength }?.value ?: return@mapNotNull null
+            }
+            DnsAnswerFact(record.name, record.type, value, record.ttl)
+        }
+        val truncated = flags and 0x0200 != 0
+        return DnsFact(
+            question = question,
+            source = DiagnosticSource.DNS_WIRE,
+            responseCode = rcode,
+            answers = records,
+            truncated = truncated,
+            authoritative = flags and 0x0400 != 0,
+            authenticatedData = flags and 0x0020 != 0,
+            gap = DiagnosticGap.PARTIAL_CAPTURE.takeIf { truncated || records.size < candidates.size },
         )
     }
 
@@ -250,6 +280,8 @@ internal object DnsWire {
 
     private const val CLASS_IN = 1
     private const val TYPE_CNAME = 5
+    private const val MAX_FACT_RECORDS = 64
+    private val SUPPORTED_FACT_RECORDS = setOf(TYPE_A, TYPE_AAAA, TYPE_CNAME)
     private const val TYPE_A = 1
     private const val TYPE_AAAA = 28
     private const val TYPE_OPT = 41

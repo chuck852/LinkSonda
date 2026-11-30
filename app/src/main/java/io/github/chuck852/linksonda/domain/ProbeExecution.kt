@@ -21,8 +21,8 @@ data class ProbeExecutionOutcome(
         }
         require(networkSessionId == null || network != null)
         if (result is ProbeResult.Skipped && network == null) {
-            require(result.reason == SkipReason.UNSUPPORTED || result.reason == SkipReason.NO_NETWORK) {
-                "Only pre-network skips may omit the snapshot"
+            require(result.reason in setOf(SkipReason.UNSUPPORTED, SkipReason.NO_NETWORK, SkipReason.CANCELLED)) {
+                "Only pre-network skips and cancellation may omit the snapshot"
             }
         }
     }

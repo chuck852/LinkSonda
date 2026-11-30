@@ -1,6 +1,13 @@
 package io.github.chuck852.linksonda.network
 
 import io.github.chuck852.linksonda.domain.AdmissionDecision
+import io.github.chuck852.linksonda.domain.DiagnosticInterruption
+import io.github.chuck852.linksonda.domain.DiagnosticRecorder
+import io.github.chuck852.linksonda.domain.DiagnosticSession
+import io.github.chuck852.linksonda.domain.MeasurementOrigin
+import io.github.chuck852.linksonda.domain.MeasurementPoint
+import io.github.chuck852.linksonda.domain.MonitoringProfile
+import io.github.chuck852.linksonda.domain.diagnosticVersion
 import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.NetworkSnapshot
 import io.github.chuck852.linksonda.domain.ProbeAdmissionGate
@@ -19,10 +26,13 @@ import io.github.chuck852.linksonda.domain.ProbeRunRequest
 import io.github.chuck852.linksonda.domain.SkipReason
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 internal data class ProbeNetworkSession(
     val snapshot: NetworkSnapshot,
@@ -54,19 +64,83 @@ internal class ProbeExecutionService(
     internal suspend fun executeInSession(config: ProbeConfig, expectedSessionId: String): ProbeExecutionOutcome? =
         execute(config, ProbeMode.BACKGROUND, expectedSessionId)
 
+    internal fun openDiagnosticSession(
+        profile: MonitoringProfile,
+        point: MeasurementPoint,
+        catalogVersion: String,
+        expectedSessionId: String? = null,
+        mode: ProbeMode = if (expectedSessionId == null) ProbeMode.MANUAL else ProbeMode.BACKGROUND,
+    ): DiagnosticSession? {
+        require(point.origin == MeasurementOrigin.ANDROID)
+        val startedAt = clock.instant()
+        val captured = captureNetwork()
+        if (expectedSessionId != null && captured?.statusId != expectedSessionId) return null
+        return DiagnosticSession(
+            id = UUID.randomUUID().toString(),
+            startedAt = startedAt,
+            point = point,
+            profileId = profile.id,
+            profileVersion = profile.diagnosticVersion(),
+            catalogVersion = catalogVersion,
+            network = captured?.snapshot,
+            networkSessionId = captured?.statusId,
+            mode = mode,
+        )
+    }
+
+    internal suspend fun executeDiagnostic(
+        config: ProbeConfig,
+        mode: ProbeMode,
+        diagnostic: DiagnosticSession,
+        onCancelled: suspend (ProbeExecutionOutcome) -> Unit,
+    ): ProbeExecutionOutcome {
+        require(diagnostic.point.origin == MeasurementOrigin.ANDROID)
+        require(diagnostic.mode == null || diagnostic.mode == mode)
+        val recorder = DiagnosticRecorder()
+        try {
+            return checkNotNull(
+                execute(config, mode, expectedSessionId = null, diagnostic = diagnostic, recorder = recorder),
+            )
+        } catch (cancelled: CancellationException) {
+            val partial = skipped(config, diagnostic.network, SkipReason.CANCELLED, sessionId = diagnostic.networkSessionId)
+                .withDiagnostic(diagnostic, config, recorder, DiagnosticInterruption.CANCELLED)
+            try {
+                withContext(NonCancellable) { onCancelled(partial) }
+            } catch (storageFailure: Exception) {
+                cancelled.addSuppressed(storageFailure)
+            }
+            throw cancelled
+        }
+    }
+
     private suspend fun execute(
         config: ProbeConfig,
         mode: ProbeMode,
         expectedSessionId: String?,
+        diagnostic: DiagnosticSession? = null,
+        recorder: DiagnosticRecorder? = null,
     ): ProbeExecutionOutcome? {
+        fun enrich(outcome: ProbeExecutionOutcome, interruption: DiagnosticInterruption? = null) =
+            if (diagnostic == null) outcome else outcome.withDiagnostic(diagnostic, config, checkNotNull(recorder), interruption)
         val runner = registry.runnerFor(config.request)
-            ?: return skipped(config, network = null, SkipReason.UNSUPPORTED)
+            ?: return enrich(skipped(config, diagnostic?.network, SkipReason.UNSUPPORTED, sessionId = diagnostic?.networkSessionId))
+        if (diagnostic != null && diagnostic.network == null) {
+            return enrich(skipped(config, network = null, SkipReason.NO_NETWORK))
+        }
         val captured = captureNetwork()
         if (expectedSessionId != null && captured?.statusId != expectedSessionId) return null
+        if (diagnostic != null && (captured?.statusId != diagnostic.networkSessionId ||
+                captured?.snapshot?.id != diagnostic.network?.id || captured?.isCurrent?.invoke() != true)
+        ) {
+            return enrich(
+                skipped(config, diagnostic.network, SkipReason.CANCELLED, sessionId = diagnostic.networkSessionId),
+                DiagnosticInterruption.NETWORK_CHANGED,
+            )
+        }
         val session = captured ?: return skipped(config, network = null, SkipReason.NO_NETWORK)
-        val network = session.snapshot
+        val network = diagnostic?.network ?: session.snapshot
         if (config.request.isBlockedByLocalAccess()) {
-            return skipped(config, network, SkipReason.PERMISSION_DENIED, sessionId = session.statusId)
+            return enrich(skipped(config, network, SkipReason.PERMISSION_DENIED, sessionId = session.statusId))
         }
         val target = try {
             val endpoint = resolver.resolve(config)
@@ -74,19 +148,19 @@ internal class ProbeExecutionService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId)
+            return enrich(skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId))
         }
 
         if (!inFlight.add(target.targetKey)) {
-            return skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId)
+            return enrich(skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId))
         }
         try {
             val decision = gate.authorizeExecution(target, mode)
             if (decision is AdmissionDecision.Denied) {
-                return skipped(config, network, decision.reason, decision.nextAllowedAt, session.statusId)
+                return enrich(skipped(config, network, decision.reason, decision.nextAllowedAt, session.statusId))
             }
             val result = runner.run(
-                ProbeRunRequest(config, network, mode),
+                ProbeRunRequest(config, network, mode).also { if (recorder != null) it.diagnostics = recorder },
                 gate.scoped(target, mode),
             )
             currentCoroutineContext().ensureActive()
@@ -100,17 +174,40 @@ internal class ProbeExecutionService(
                     "Runner returned network ${result.context.networkId} for ${network.id}",
                 )
             }
-            val verifiedResult = if (result is ProbeResult.Completed && !session.isCurrent()) {
+            val networkChanged = !session.isCurrent()
+            val verifiedResult = if (result is ProbeResult.Completed && networkChanged) {
                 result.copy(
                     outcome = ProbeOutcome.Inconclusive(InconclusiveReason.NETWORK_CHANGED),
                 )
             } else {
                 result
             }
-            return ProbeExecutionOutcome(verifiedResult, network, session.statusId)
+            return enrich(
+                ProbeExecutionOutcome(verifiedResult, network, session.statusId),
+                DiagnosticInterruption.NETWORK_CHANGED.takeIf { networkChanged },
+            )
         } finally {
             inFlight.remove(target.targetKey)
         }
+    }
+
+    private fun ProbeExecutionOutcome.withDiagnostic(
+        diagnostic: DiagnosticSession,
+        config: ProbeConfig,
+        recorder: DiagnosticRecorder,
+        interruption: DiagnosticInterruption?,
+    ): ProbeExecutionOutcome {
+        val facts = recorder.snapshot(
+            config,
+            config.request.protocol(),
+            interruption,
+            beforeMeasurement = result is ProbeResult.Skipped,
+        )
+        val captured = when (result) {
+            is ProbeResult.Completed -> result.copy(diagnosticSession = diagnostic, diagnosticFacts = facts)
+            is ProbeResult.Skipped -> result.copy(diagnosticSession = diagnostic, diagnosticFacts = facts)
+        }
+        return copy(result = captured)
     }
 
     private fun ProbeRequest.isBlockedByLocalAccess(): Boolean = when (this) {

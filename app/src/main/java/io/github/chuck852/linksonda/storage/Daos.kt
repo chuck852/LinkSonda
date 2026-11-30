@@ -98,20 +98,25 @@ interface NetworkSnapshotDao {
     suspend fun deleteAllUnreferenced(): Int
 }
 
+private const val AND_LOCAL_HISTORY =
+    "AND (measurement_origin IS NULL OR (measurement_origin = 'ANDROID' " +
+        "AND (:pointId IS NULL OR measurement_point_id = :pointId))) "
+
 @Dao
 interface ProbeResultDao {
     @Query(
-        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " + AND_LOCAL_HISTORY +
             "AND network_id IS :networkId ORDER BY recorded_at DESC, id DESC",
     )
     fun observe(
         probeId: String,
         revision: Long,
         networkId: String?,
+        pointId: String? = null,
     ): Flow<List<ProbeResultEntity>>
 
     @Query(
-        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " + AND_LOCAL_HISTORY +
             "AND network_id IS :networkId ORDER BY recorded_at DESC, id DESC LIMIT :limit",
     )
     fun observeLimited(
@@ -119,10 +124,11 @@ interface ProbeResultDao {
         revision: Long,
         networkId: String?,
         limit: Int,
+        pointId: String? = null,
     ): Flow<List<ProbeResultEntity>>
 
     @Query(
-        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " + AND_LOCAL_HISTORY +
             "AND network_id IS :networkId AND result LIKE '%\"type\":\"completed\"%' " +
             "ORDER BY recorded_at DESC, id DESC LIMIT 1",
     )
@@ -130,10 +136,11 @@ interface ProbeResultDao {
         probeId: String,
         revision: Long,
         networkId: String?,
+        pointId: String? = null,
     ): Flow<ProbeResultEntity?>
 
     @Query(
-        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " + AND_LOCAL_HISTORY +
             "AND network_id IS :networkId AND result LIKE '%\"type\":\"skipped\"%' " +
             "ORDER BY recorded_at DESC, id DESC LIMIT 1",
     )
@@ -141,10 +148,11 @@ interface ProbeResultDao {
         probeId: String,
         revision: Long,
         networkId: String?,
+        pointId: String? = null,
     ): Flow<ProbeResultEntity?>
 
     @Query(
-        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " +
+        "SELECT * FROM probe_results WHERE probe_id = :probeId AND revision = :revision " + AND_LOCAL_HISTORY +
             "AND network_id IS NULL AND result LIKE '%\"type\":\"skipped\"%' " +
             "AND (result LIKE '%\"reason\":\"UNSUPPORTED\"%' " +
             "OR result LIKE '%\"reason\":\"NO_NETWORK\"%') " +
@@ -153,7 +161,15 @@ interface ProbeResultDao {
     fun observeLatestNetworklessSkip(
         probeId: String,
         revision: Long,
+        pointId: String? = null,
     ): Flow<ProbeResultEntity?>
+
+    @Query(
+        "SELECT * FROM probe_results WHERE diagnostic_session_id = :sessionId " +
+            "AND measurement_origin = :origin AND measurement_point_id = :pointId " +
+            "ORDER BY recorded_at, id",
+    )
+    fun observeDiagnosticSession(sessionId: String, origin: String, pointId: String): Flow<List<ProbeResultEntity>>
 
     @Insert
     suspend fun insert(result: ProbeResultEntity): Long

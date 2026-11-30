@@ -1,6 +1,11 @@
 package io.github.chuck852.linksonda.network
 
 import io.github.chuck852.linksonda.domain.AdmissionDecision
+import io.github.chuck852.linksonda.domain.DiagnosticGap
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DiagnosticStage
+import io.github.chuck852.linksonda.domain.StageOutcome
+import io.github.chuck852.linksonda.domain.TlsFact
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.IpFamily
@@ -182,6 +187,7 @@ internal class SocketProbeRunner internal constructor(
                 )
             }
             record(phases, ProbePhase.DNS, dnsStart)
+            request.diagnostics.systemResolution(host, addresses)
             candidates = addresses
                 .filter { it.matches(endpoint.family) }
                 .sortedBy { it.family() !in request.network.ipFamilies }
@@ -239,6 +245,7 @@ internal class SocketProbeRunner internal constructor(
                 } catch (error: Exception) {
                     record(phases, ProbePhase.TCP_CONNECT, connectStart)
                     val failure = classifyConnectFailure(error)
+                    request.diagnostics.stageFailure(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, failure)
                     lastFailure = failure
                     if (failure is ProbeOutcome.Inconclusive) {
                         return completed(request, startNanos, phases, failure)
@@ -247,6 +254,8 @@ internal class SocketProbeRunner internal constructor(
                 }
                 record(phases, ProbePhase.TCP_CONNECT, connectStart)
 
+                request.diagnostics.stage(DiagnosticStage.CONNECT, DiagnosticSource.SOCKET, StageOutcome.SUCCEEDED)
+                socket.inetAddress?.let { request.diagnostics.peer(it.remotePeer(socket.port)) }
                 val family = address.family()
                 state.connectedIpFamily = family
                 if (tls == null) {
@@ -260,10 +269,17 @@ internal class SocketProbeRunner internal constructor(
                 }
 
                 val handshakeStart = System.nanoTime()
+                val sni = serverName.takeUnless(::isIpLiteral)
                 try {
                     socket.soTimeout = timeoutMillis(request.config.timeout)
                     sslSocket = createSslSocket(socket, serverName, endpoint.port, tls.minimumVersion)
                     sslSocket.startHandshakeCancellable()
+                    val alpn = sslSocket.observedAlpn()
+                    request.diagnostics.tls(
+                        TlsFact(serverName, sni, sslSocket.session.protocol, alpn, sslSocket.session.cipherSuite,
+                            gap = DiagnosticGap.API_UNAVAILABLE.takeIf { alpn == null }),
+                    )
+                    request.diagnostics.stage(DiagnosticStage.TLS, DiagnosticSource.TLS_PROVIDER, StageOutcome.SUCCEEDED)
                     record(phases, ProbePhase.TLS_HANDSHAKE, handshakeStart)
                     val version = tlsVersion(sslSocket.session.protocol)
                         ?: return completed(
@@ -285,14 +301,21 @@ internal class SocketProbeRunner internal constructor(
                     )
                 } catch (cancelled: CancellationException) {
                     record(phases, ProbePhase.TLS_HANDSHAKE, handshakeStart)
+                    request.diagnostics.stage(DiagnosticStage.TLS, DiagnosticSource.TLS_PROVIDER, StageOutcome.INTERRUPTED)
                     throw cancelled
                 } catch (error: Exception) {
                     record(phases, ProbePhase.TLS_HANDSHAKE, handshakeStart)
+                    val failure = classifyTlsFailure(error)
+                    request.diagnostics.tls(
+                        TlsFact(serverName, sni.takeIf { sslSocket != null }, certificateFailure = error.diagnosticCertificateFailure(),
+                            gap = DiagnosticGap.RESPONSE_NOT_OBSERVED),
+                    )
+                    request.diagnostics.stageFailure(DiagnosticStage.TLS, DiagnosticSource.TLS_PROVIDER, failure)
                     return completed(
                         request,
                         startNanos,
                         phases,
-                        classifyTlsFailure(error),
+                        failure,
                         ProbeObservations(connectedIpFamily = family),
                     )
                 }

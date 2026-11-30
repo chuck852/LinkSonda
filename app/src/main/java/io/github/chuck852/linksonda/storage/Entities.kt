@@ -130,6 +130,7 @@ data class NetworkSnapshotEntity(
     indices = [
         Index(value = ["probe_id", "revision", "network_id", "recorded_at"]),
         Index(value = ["recorded_at"]),
+        Index(value = ["diagnostic_session_id", "measurement_origin", "measurement_point_id"]),
     ],
 )
 data class ProbeResultEntity(
@@ -139,6 +140,9 @@ data class ProbeResultEntity(
     @ColumnInfo(name = "network_id") val networkId: String?,
     @ColumnInfo(name = "recorded_at") val recordedAt: Long,
     val result: ProbeResult,
+    @ColumnInfo(name = "diagnostic_session_id") val diagnosticSessionId: String? = null,
+    @ColumnInfo(name = "measurement_origin") val measurementOrigin: String? = null,
+    @ColumnInfo(name = "measurement_point_id") val measurementPointId: String? = null,
 )
 
 @Entity(
