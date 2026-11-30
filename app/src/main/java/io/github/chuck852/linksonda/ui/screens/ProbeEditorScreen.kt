@@ -38,31 +38,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.IpFamily
 import io.github.chuck852.linksonda.domain.ProbeConfig
 import io.github.chuck852.linksonda.domain.ProbeOutcome
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.SkipReason
 import io.github.chuck852.linksonda.domain.TlsVersion
 import io.github.chuck852.linksonda.ui.checks.ProbeDraft
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAdmission
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAvailability
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorError
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorField
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorState
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorStateSaver
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorStatus
 import io.github.chuck852.linksonda.ui.checks.ProbeEditorValidation
+import io.github.chuck852.linksonda.ui.checks.ProbeExecutionSnapshot
 import io.github.chuck852.linksonda.ui.checks.forConfiguration
 import io.github.chuck852.linksonda.ui.checks.ProbeProtocol
 import io.github.chuck852.linksonda.ui.checks.display
@@ -71,6 +78,12 @@ import io.github.chuck852.linksonda.ui.components.DemoBanner
 import io.github.chuck852.linksonda.ui.components.LabeledValue
 import io.github.chuck852.linksonda.ui.components.SectionHeader
 import io.github.chuck852.linksonda.ui.theme.LinkSondaSpacing
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,6 +100,8 @@ fun ProbeEditorScreen(
     onDraftChange: (ProbeEditorState) -> Unit,
     modifier: Modifier = Modifier,
     isProbeDisabled: Boolean = false,
+    assess: (suspend (ProbeConfig) -> ProbeEditorAvailability)? = null,
+    approvedHttpsKeys: Set<String> = emptySet(),
 ) {
     var state by rememberSaveable(
         initialState.probeId,
@@ -102,6 +117,23 @@ fun ProbeEditorScreen(
     val errors = if (showValidation) validation.errors else emptyMap()
     val advancedErrors = errors.keys.any { it in ADVANCED_FIELDS }
     val visibleStatus = status?.forConfiguration(validation.config)
+    val draftConfig = validation.config
+    val draft = draftConfig?.let(ProbeExecutionSnapshot::of)
+    var availability by remember(draft, assess, approvedHttpsKeys) {
+        mutableStateOf<ProbeEditorAvailability?>(null)
+    }
+    LaunchedEffect(draft, assess, approvedHttpsKeys, isBusy) {
+        if (draftConfig == null || assess == null || isBusy) return@LaunchedEffect
+        while (true) {
+            val updated = assess(draftConfig)
+            availability = updated
+            val now = Instant.now()
+            val earliestDeadline = listOf(updated.manual, updated.background).mapNotNull { entry ->
+                (entry.decision as? AdmissionDecision.Denied)?.nextAllowedAt?.takeIf { it > now }
+            }.minOrNull() ?: break
+            delay(Duration.between(now, earliestDeadline).seconds.coerceIn(1, 60) * 1_000)
+        }
+    }
     val cleartextBlocked = if (state.protocol == ProbeProtocol.HTTP && !isDemo) {
         val host = (validation.config?.request as? ProbeRequest.Http)?.url?.host
         val policy = NetworkSecurityPolicy.getInstance()
@@ -151,6 +183,9 @@ fun ProbeEditorScreen(
                 onStateChange = { state = it },
             )
         }
+        if (draftConfig != null && assess != null) {
+            item { RequestAvailabilityCard(availability, cleartextBlocked) }
+        }
         item { UnsupportedProtocolsCard() }
         item {
             ActionsCard(
@@ -182,6 +217,54 @@ fun ProbeEditorScreen(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun RequestAvailabilityCard(availability: ProbeEditorAvailability?, cleartextBlocked: Boolean) {
+    EditorCard {
+        SectionHeader(stringResource(R.string.editor_request_availability))
+        if (cleartextBlocked) {
+            Text(stringResource(R.string.editor_admission_cleartext))
+        } else if (availability == null) {
+            Text(stringResource(R.string.editor_admission_checking))
+        } else if (availability.blockReason != null) {
+            Text(stringResource(availability.blockReason.label()))
+        } else {
+            AdmissionRow(R.string.editor_admission_manual, availability.manual)
+            AdmissionRow(R.string.editor_admission_background, availability.background)
+        }
+    }
+}
+
+@Composable
+private fun AdmissionRow(title: Int, admission: ProbeEditorAdmission) {
+    val decision = admission.decision
+    val description = when (decision) {
+        AdmissionDecision.Allowed -> stringResource(R.string.editor_admission_allowed)
+        is AdmissionDecision.Denied -> when {
+            decision.reason != SkipReason.NOT_ALLOWED -> stringResource(decision.reason.label())
+            admission.operationQualified -> stringResource(R.string.editor_admission_mode_blocked)
+            else -> stringResource(R.string.editor_admission_operation_blocked)
+        }
+    }
+    LabeledValue(label = stringResource(title), value = description)
+    admission.effectiveInterval?.let {
+        Text(
+            stringResource(R.string.editor_admission_interval, it.inWholeSeconds),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    (decision as? AdmissionDecision.Denied)?.nextAllowedAt?.let { deadline ->
+        val locale = LocalConfiguration.current.locales[0]
+        val localTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+            .withLocale(locale)
+            .withZone(ZoneId.systemDefault())
+            .format(deadline)
+        Text(
+            stringResource(R.string.editor_admission_next, localTime),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

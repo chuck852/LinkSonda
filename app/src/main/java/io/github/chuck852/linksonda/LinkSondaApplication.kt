@@ -53,6 +53,8 @@ import io.github.chuck852.linksonda.storage.LinkSondaDatabase
 import io.github.chuck852.linksonda.storage.RoomProfileRepository
 import io.github.chuck852.linksonda.storage.RoomProbeHistoryRepository
 import io.github.chuck852.linksonda.storage.RoomResultRepository
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAdmission
+import io.github.chuck852.linksonda.ui.checks.ProbeEditorAvailability
 import io.github.chuck852.linksonda.updater.GITHUB_RELEASES_URL
 import io.github.chuck852.linksonda.updater.Updater
 import java.io.File
@@ -74,6 +76,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -140,6 +143,22 @@ class LinkSondaApplication : Application() {
         override fun resolve(attempt: ProbeAttempt) = policyFor(attempt)
     }
     private val endpointResolver = CatalogProbeEndpointResolver(executionCatalog)
+
+    internal suspend fun assessProbe(config: ProbeConfig): ProbeEditorAvailability = withContext(Dispatchers.IO) {
+        suspend fun assess(mode: ProbeMode): ProbeEditorAdmission {
+            val assessment = admissionController.assess(config, mode, endpointResolver)
+            return ProbeEditorAdmission(
+                assessment.decision,
+                assessment.effectiveInterval,
+                assessment.operationQualified,
+            )
+        }
+        ProbeEditorAvailability(
+            manual = assess(ProbeMode.MANUAL),
+            background = assess(ProbeMode.BACKGROUND),
+            blockReason = probeExecutionService.knownExecutionBlock(config),
+        )
+    }
 
     private fun isBackgroundApproved(config: ProbeConfig, approvedKeys: Set<String>): Boolean = runCatching {
         val endpoint = endpointResolver.resolve(config)

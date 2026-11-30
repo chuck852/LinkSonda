@@ -116,14 +116,8 @@ internal class DnsProbeRunner internal constructor(
         phases: MutableMap<ProbePhase, Duration>,
     ): ProbeResult {
         val question = probe.question
-        val family = when (question.recordType) {
-            A -> IpFamily.IPV4
-            AAAA -> IpFamily.IPV6
-            else -> return skipped(request, SkipReason.UNSUPPORTED)
-        }
-        if (probe.expected.responseCode != 0) {
-            return skipped(request, SkipReason.UNSUPPORTED)
-        }
+        val family = probe.systemResolverFamily()
+            ?: return skipped(request, SkipReason.UNSUPPORTED)
 
         val host = normalizeDnsName(question.name)
             ?: return completed(request, startNanos, phases, ProbeOutcome.Failed(FailureReason.DNS))
@@ -792,12 +786,23 @@ internal class DnsProbeRunner internal constructor(
     }
 
     private companion object {
-        const val A = 1
-        const val AAAA = 28
         const val MAX_DNS_RCODE = 15
         const val MIN_ATTEMPT_NANOS = 1_000_000L
         const val SYSTEM_DNS = "system-dns"
         const val MAX_DNS_MESSAGE = 65_535
         val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    }
+}
+
+private const val A = 1
+private const val AAAA = 28
+
+/** Android's address resolver reports an A/AAAA address set, without an authoritative RCODE. */
+internal fun ProbeRequest.SystemDns.systemResolverFamily(): IpFamily? {
+    if (expected.responseCode != 0) return null
+    return when (question.recordType) {
+        A -> IpFamily.IPV4
+        AAAA -> IpFamily.IPV6
+        else -> null
     }
 }

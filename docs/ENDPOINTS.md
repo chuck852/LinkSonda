@@ -72,15 +72,15 @@ Official references: [NetworkCapabilities](https://developer.android.com/referen
 
 ## Load model
 
-The following is an engineering model, not a provider limit and not a safety proof. It assumes a manual-only control point with a 300-second minimum interval per install and per admission group, i.e. at most 288 requests per 24 hours. Individual entries carry smaller caps (4–144 requests/day) so that each admission group stays at or below 288/day; the group cap is authoritative within a group, and the global per-install ceiling below is authoritative across groups. The five manual-only groups total 996 requests/day per install (Cloudflare, Quad9 and OpenDNS 288 each, Google 120, Yandex 12), below the policy ceiling of 1,000/day. Background approval is currently zero for every entry.
+The local model uses a 300-second minimum between manual series per install and infrastructure group. One bounded series can send comparable DNS operations to the same group. The total remains at most 288 attempts/day per group and 4–144 per endpoint, with lower group caps of 120 for Google and 12 for Yandex. The shared installation budget is binding across groups. No catalog entry has background approval. [Series and budgets](PROBE_POLICY.md#планировщик-и-общий-бюджет).
 
 | Installs | Requests/day per group | Average requests/s if spread evenly | Synchronized burst |
 | ---: | ---: | ---: | ---: |
-| 100 | 28,800 | 0.33 | 100 |
-| 1,000 | 288,000 | 3.33 | 1,000 |
-| 10,000 | 2,880,000 | 33.3 | 10,000 |
+| 100 | 28,800 | 0.33 | 600 |
+| 1,000 | 288,000 | 3.33 | 6,000 |
+| 10,000 | 2,880,000 | 33.3 | 60,000 |
 
-These numbers are per admission group, not an additive target. The policy's global ceiling of 6 external attempts/minute and 1,000/24 h per install is binding across groups: if enabling every group would exceed it, the scheduler must scale down or disable groups. The burst column is the important one for a provider's per-IP limiter: a local scheduler can spread requests, but it cannot prevent users from starting at the same time after an update, a preset activation or a network change. A 60-second background loop would multiply the per-group daily and average columns by five; before the global cap, 10,000 installs alone would generate 14.4 million requests/day and about 167 requests/s. With the 1,000/day cap, the aggregate across groups is at most 10 million requests/day (about 116 requests/s), still before shared CGNAT egress. That is not an acceptable default for a third-party service.
+The burst column uses a conservative upper bound of six attempts in a synchronized installation series. A typical four-transport DNS comparison spends four of those attempts on the provider and two on system bootstrap. The policy's global ceiling of 6 attempts/minute and 1,000/24 h per install remains binding across groups. A local scheduler can spread requests within each installation. A shared public egress may still exceed a provider's limits when many installations start together. At the global cap, 10,000 installations can average about 116 attempts/s across groups.
 
 ### Shared CGNAT and VPN egress
 
@@ -88,9 +88,9 @@ If all installs share one public address (carrier CGNAT or a VPN exit), the prov
 
 | Installs behind one egress | Shared-IP requests/s | Shared-IP burst |
 | ---: | ---: | ---: |
-| 100 | 0.33 | 100 |
-| 1,000 | 3.33 | 1,000 |
-| 10,000 | 33.3 | 10,000 |
+| 100 | 0.33 | 600 |
+| 1,000 | 3.33 | 6,000 |
+| 10,000 | 33.3 | 60,000 |
 
 A public resolver or captive-portal endpoint may rate-limit or block that address even when each individual installation follows its local interval. The app cannot enforce a global quota without a backend, so public targets must not be used for background monitoring and manual checks need jitter and a persistent limiter.
 

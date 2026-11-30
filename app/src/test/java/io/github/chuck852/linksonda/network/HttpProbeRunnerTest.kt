@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpExpectation
@@ -557,8 +558,35 @@ class HttpProbeRunnerTest {
             assertEquals(ProbeOutcome.Matched, completed(result).outcome)
             assertEquals(1, server.calls().size)
             val persisted = FileAdmissionStore(attemptFile).snapshot()
-            // The HTTP hop, one DNS lookup, and only the first TCP route are charged.
-            assertEquals(3, persisted.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+            // One DNS lookup and one TCP connection cover the entire HTTP hop.
+            assertEquals(2, persisted.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+        }
+    }
+
+    @Test
+    fun gatewayPersistsOneHttpsAttemptAndObservedBodyBytes() = runBlocking {
+        val body = "controlled marker".toByteArray()
+        LocalHttpServer(https = true) { HttpResponseSpec(status = 200, body = body) }.use { server ->
+            val request = probeRunRequest(httpRequest(server.url("/"), bodyMarker = "marker"), 3.seconds)
+            val storeFile = File(temporary.newFolder(), "admission.json")
+            val controller = AdmissionController(FileAdmissionStore(storeFile), BuiltInCatalogExecutionSource, clock = clock)
+            val service = ProbeExecutionService(
+                registry = ProbeRunnerRegistry(mapOf(ProbeRequest.Http::class to runner(trustTestTls = true))),
+                captureNetwork = { ProbeNetworkSession(request.network) { true } },
+                resolver = CatalogProbeEndpointResolver(),
+                gate = controller,
+                clock = clock,
+            )
+
+            val result = completed(service.execute(request.config, request.mode).result)
+            assertEquals(ProbeOutcome.Matched, result.outcome)
+            assertNotNull(result.timing.phases[ProbePhase.TLS_HANDSHAKE])
+            assertEquals(1, server.calls().size)
+
+            val ledger = FileAdmissionStore(storeFile).snapshot()
+            assertEquals(1, ledger.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+            assertEquals(body.size.toLong(), ledger.transfers.values.single().receivedBytes)
+            assertEquals(0L, ledger.transfers.values.single().sentBytes)
         }
     }
 
@@ -990,22 +1018,42 @@ class HttpProbeRunnerTest {
     }
 
     @Test
-    fun reusedConnectionDoesNotInventDnsTcpOrTlsPhases() {
+    fun reusedConnectionCountsAnHttpRequestWithoutInventingDnsTcpOrTlsPhases() = runBlocking {
         LocalHttpServer { _ ->
             HttpResponseSpec(status = 200, body = "reuse".toByteArray())
         }.use { server ->
+            val url = server.url("/")
+            val targetKey = "HTTP:GET:$url"
+            val identity = ProbeEndpointIdentity(
+                endpointKey = "127.0.0.1",
+                infrastructureKey = "127.0.0.1",
+                admissionGroup = "local-http",
+                approval = ProbeEndpointApproval.MANUAL_ONLY,
+                allowedProtocols = setOf(ProbeProtocol.HTTP),
+                allowedTargets = setOf(targetKey),
+            )
+            val store = FileAdmissionStore(File(temporary.newFolder(), "admission.json"))
+            val controller = AdmissionController(
+                store,
+                MapPolicyIndex(mapOf("127.0.0.1" to identity)),
+                AdmissionPolicy(groupMinimumInterval = 0.seconds),
+                clock,
+            )
+            val target = ProbeExecutionTarget(identity, ProbeProtocol.HTTP, targetKey)
             val runner = runner()
-            val first = completed(
-                runProbe(runner = runner, request = httpRequest(server.url("/"))),
+            suspend fun run() = completed(
+                runner.run(probeRunRequest(httpRequest(url), 3.seconds), controller.scoped(target, ProbeMode.MANUAL)),
             )
-            val second = completed(
-                runProbe(runner = runner, request = httpRequest(server.url("/"))),
-            )
+            val first = run()
+            val second = run()
 
+            assertEquals(ProbeOutcome.Matched, first.outcome)
+            assertEquals(ProbeOutcome.Matched, second.outcome)
             assertNotNull(first.timing.phases[ProbePhase.TCP_CONNECT])
             assertNull(second.timing.phases[ProbePhase.TCP_CONNECT])
             assertNull(second.timing.phases[ProbePhase.DNS])
             assertNull(second.timing.phases[ProbePhase.TLS_HANDSHAKE])
+            assertEquals(2, store.snapshot().count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
         }
     }
 

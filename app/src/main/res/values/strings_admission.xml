@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_request_availability">Request availability</string>
+    <string name="editor_admission_checking">Checking request limits…</string>
+    <string name="editor_admission_manual">Manual check</string>
+    <string name="editor_admission_background">Periodic monitoring</string>
+    <string name="editor_admission_allowed">Allowed</string>
+    <string name="editor_admission_mode_blocked">This request has no permission for this mode.</string>
+    <string name="editor_admission_operation_blocked">The destination or request parameters are outside the permitted operation.</string>
+    <string name="editor_admission_cleartext">Unencrypted HTTP is unavailable for this destination.</string>
+    <string name="editor_admission_interval">Minimum interval between runs: %1$d s</string>
+    <string name="editor_admission_next">Next allowed: %1$s</string>
+</resources>

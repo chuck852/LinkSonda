@@ -199,7 +199,7 @@ class CatalogProbeEndpointResolverTest {
     }
 
     @Test
-    fun aDifferentDnsQuestionIsADifferentTarget() {
+    fun anOrdinaryDnsQuestionCanBeEditedAtTheSameQualifiedDestination() {
         val control = requireNotNull(source.target("google-public-dns-udp")?.config)
         val other = ProbeConfig(
             id = ProbeId("custom:question"),
@@ -207,7 +207,7 @@ class CatalogProbeEndpointResolverTest {
             request = ProbeRequest.DirectDns(
                 resolver = SocketEndpoint("8.8.8.8", 53),
                 transport = DnsTransport.UDP,
-                question = DnsQuestion("example.org", 1),
+                question = DnsQuestion("example.org", 28),
                 expected = DnsExpectation(0, true),
             ),
             timeout = control.timeout,
@@ -216,7 +216,38 @@ class CatalogProbeEndpointResolverTest {
         val controlEndpoint = resolver.resolve(control)
         val otherEndpoint = resolver.resolve(other)
         assertNotEquals(controlEndpoint.targetKey, otherEndpoint.targetKey)
-        assertFalse(otherEndpoint.targetKey in otherEndpoint.identity.allowedTargets)
+        assertTrue(otherEndpoint.targetKey in otherEndpoint.identity.allowedTargets)
+        assertEquals(controlEndpoint.identity.admissionGroup, otherEndpoint.identity.admissionGroup)
+    }
+
+    @Test
+    fun operationClassDoesNotOpenAnotherDnsTypeLocalNamePathOrAlias() {
+        val original = requireNotNull(source.target("google-public-dns-doh")?.config)
+        val request = original.request as ProbeRequest.DnsOverHttps
+        val edits = listOf(
+            request.copy(question = DnsQuestion("example.org", 255)),
+            request.copy(question = DnsQuestion("localhost", 1)),
+            request.copy(question = DnsQuestion("host.local", 1)),
+            request.copy(resolver = URI("https://dns.google/resolve"), question = DnsQuestion("example.org", 28)),
+            request.copy(resolver = URI("https://dns.google:8443/dns-query")),
+        )
+        edits.forEach { edit ->
+            val endpoint = resolver.resolve(original.update(request = edit))
+            assertFalse(endpoint.targetKey, endpoint.targetKey in endpoint.identity.allowedTargets)
+        }
+
+        val direct = requireNotNull(source.target("google-public-dns-udp")?.config)
+        val directRequest = direct.request as ProbeRequest.DirectDns
+        val alias = resolver.resolve(direct.update(request = directRequest.copy(
+            resolver = SocketEndpoint("8.8.4.4", 53),
+            question = DnsQuestion("example.org", 28),
+        )))
+        assertFalse(alias.targetKey in alias.identity.allowedTargets)
+
+        val quad9 = requireNotNull(source.target("quad9-dns-udp")?.config)
+        val quad9Request = quad9.request as ProbeRequest.DirectDns
+        val gated = resolver.resolve(quad9.update(request = quad9Request.copy(question = DnsQuestion("example.org", 28))))
+        assertFalse(gated.targetKey in gated.identity.allowedTargets)
     }
 
     @Test

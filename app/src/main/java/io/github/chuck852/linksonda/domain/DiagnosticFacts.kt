@@ -143,6 +143,8 @@ internal class DiagnosticRecorder {
         )
     }
 
+    @Synchronized fun observedTransfers(): List<TransferFact> = transfer.values.toList()
+
     @Synchronized
     fun snapshot(
         config: ProbeConfig,

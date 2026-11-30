@@ -33,6 +33,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ProbeNetworkSession(
     val snapshot: NetworkSnapshot,
@@ -113,6 +114,15 @@ internal class ProbeExecutionService(
         }
     }
 
+    internal fun knownExecutionBlock(config: ProbeConfig): SkipReason? = when {
+        registry.runnerFor(config.request) == null || !config.request.isSupportedByRunner() -> SkipReason.UNSUPPORTED
+        config.request.isBlockedByLocalAccess() -> SkipReason.PERMISSION_DENIED
+        else -> null
+    }
+
+    private fun ProbeRequest.isSupportedByRunner(): Boolean =
+        this !is ProbeRequest.SystemDns || systemResolverFamily() != null
+
     private suspend fun execute(
         config: ProbeConfig,
         mode: ProbeMode,
@@ -124,6 +134,9 @@ internal class ProbeExecutionService(
             if (diagnostic == null) outcome else outcome.withDiagnostic(diagnostic, config, checkNotNull(recorder), interruption)
         val runner = registry.runnerFor(config.request)
             ?: return enrich(skipped(config, diagnostic?.network, SkipReason.UNSUPPORTED, sessionId = diagnostic?.networkSessionId))
+        if (!config.request.isSupportedByRunner()) {
+            return enrich(skipped(config, diagnostic?.network, SkipReason.UNSUPPORTED, sessionId = diagnostic?.networkSessionId))
+        }
         if (diagnostic != null && diagnostic.network == null) {
             return enrich(skipped(config, network = null, SkipReason.NO_NETWORK))
         }
@@ -155,14 +168,36 @@ internal class ProbeExecutionService(
             return enrich(skipped(config, network, SkipReason.NOT_ALLOWED, sessionId = session.statusId))
         }
         try {
-            val decision = gate.authorizeExecution(target, mode)
+            val series = currentCoroutineContext()[AdmissionSeries] ?: AdmissionSeries(
+                if (mode == ProbeMode.MANUAL) AdmissionSeriesKind.REFINEMENT else AdmissionSeriesKind.PERIODIC,
+            )
+            val decision = gate.authorizeExecution(target, mode, series)
             if (decision is AdmissionDecision.Denied) {
                 return enrich(skipped(config, network, decision.reason, decision.nextAllowedAt, session.statusId))
             }
-            val result = runner.run(
-                ProbeRunRequest(config, network, mode).also { if (recorder != null) it.diagnostics = recorder },
-                gate.scoped(target, mode),
-            )
+            val admission = gate.scoped(target, mode, series)
+            val request = ProbeRunRequest(config, network, mode).apply {
+                networkSessionId = session.statusId
+                if (recorder != null) diagnostics = recorder
+            }
+            val remaining = series.remaining()
+            val result = try {
+                if (remaining < config.timeout) {
+                    withTimeoutOrNull(remaining.inWholeMilliseconds) { runner.run(request, admission) }
+                } else {
+                    runner.run(request, admission)
+                }
+            } finally {
+                val observed = request.diagnostics.observedTransfers()
+                if (observed.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        admission.recordTransfer(
+                            observed.sumOf { it.sentBytes },
+                            observed.sumOf { it.receivedBytes },
+                        )
+                    }
+                }
+            } ?: return enrich(skipped(config, network, SkipReason.BUDGET, sessionId = session.statusId))
             currentCoroutineContext().ensureActive()
             if (result.context.probe != config.key) {
                 throw ProbeContractViolation(
