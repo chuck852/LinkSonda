@@ -74,6 +74,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     updaterState: UpdaterUiState = UpdaterUiState(),
     updaterActions: UpdaterActions = UpdaterActions(),
+    backgroundApprovalContent: (@Composable () -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -88,6 +89,9 @@ fun SettingsScreen(
         }
         item {
             MonitoringSection()
+        }
+        if (backgroundApprovalContent != null) {
+            item { backgroundApprovalContent() }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             item { LocalNetworkPermissionSection() }

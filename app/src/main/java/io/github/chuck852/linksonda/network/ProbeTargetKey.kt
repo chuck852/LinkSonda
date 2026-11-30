@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.catalog.webTargetKey
 import io.github.chuck852.linksonda.domain.DnsQuestion
 import io.github.chuck852.linksonda.domain.DnsTransport
 import io.github.chuck852.linksonda.domain.HttpMethod
@@ -45,18 +46,6 @@ internal object ProbeTargetKey {
 
     fun icmp(host: String, packetCount: Int): String =
         "${ProbeProtocol.ICMP}:${host(host)}:$packetCount"
-
-    /** Lower-case scheme/host, no default port, `/` for an empty path, raw query preserved. */
-    private fun webTargetKey(url: URI): String {
-        val scheme = requireNotNull(url.scheme).lowercase()
-        val rawHost = requireNotNull(url.host).removePrefix("[").removeSuffix("]")
-        val host = host(rawHost)
-        val defaultPort = if (scheme == "https") 443 else 80
-        val port = url.port.takeIf { it != -1 && it != defaultPort }?.let { ":$it" }.orEmpty()
-        val path = url.rawPath.takeUnless { it.isNullOrEmpty() } ?: "/"
-        val query = url.rawQuery?.let { "?$it" }.orEmpty()
-        return "$scheme://$host$port$path$query"
-    }
 
     private fun hostPort(endpoint: SocketEndpoint): String = "${host(endpoint.host)}:${endpoint.port}"
 

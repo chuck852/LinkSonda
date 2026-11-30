@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="https_background_approval_title">Фоновые HTTPS-запросы</string>
+    <string name="https_background_approval_allowed">Разрешено с ограничениями</string>
+    <string name="https_background_approval_missing">Для этого запроса нет допуска</string>
+    <string name="https_background_approval_revoked">Допуск отозван</string>
+    <string name="https_background_approval_request">Точный запрос · %1$s</string>
+    <string name="https_background_approval_limits">Минимальный интервал: %1$d с. Лимиты попыток за 24 ч: цель — %2$d, группа — %3$d, приложение — %4$d. За минуту для приложения: %5$d.</string>
+    <string name="https_background_approval_limit_details">Учитываются DNS-запросы и попытки соединения. Паузы и ответы сервера могут увеличить время ожидания. Фоновая проверка останавливается на перенаправлении.</string>
+    <string name="https_background_approval_allow">Разрешить фоновые запросы</string>
+    <string name="https_background_approval_revoke">Отозвать допуск</string>
+    <string name="https_background_approval_confirm_title">Разрешить этот точный HTTPS-запрос?</string>
+    <string name="https_background_approval_attestation">Подтвердите, что вы владеете этой целью или получили разрешение на такие фоновые запросы. Допуск действует на этом устройстве для указанных URL и метода. Для изменённого URL или метода нужен собственный допуск.</string>
+    <string name="https_background_approval_confirm">Подтвердить допуск</string>
+    <string name="https_background_approval_error">Не удалось сохранить изменение. Попробуйте снова.</string>
+    <string name="https_background_approval_settings_title">Разрешённые HTTPS-запросы</string>
+    <string name="https_background_approval_settings_empty">Разрешённых фоновых запросов нет. Выдать допуск сохранённому HTTPS-запросу можно в деталях проверки.</string>
+    <string name="https_background_approval_settings_summary">Допуски действуют во всех профилях на этом устройстве. Отзыв блокирует новые фоновые попытки для запроса. Уже допущенная операция может завершиться, если сеанс продолжается.</string>
+</resources>

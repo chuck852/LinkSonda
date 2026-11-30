@@ -18,6 +18,8 @@ import io.github.chuck852.linksonda.monitoring.MonitoringNetwork
 import io.github.chuck852.linksonda.monitoring.MonitoringScheduler
 import io.github.chuck852.linksonda.domain.ProbeExecutionGateway
 import io.github.chuck852.linksonda.domain.ProbeHistoryRepository
+import io.github.chuck852.linksonda.domain.ProbeKey
+import io.github.chuck852.linksonda.domain.MonitoringProfile
 import io.github.chuck852.linksonda.domain.ProbeRequest
 import io.github.chuck852.linksonda.domain.ProbeRunner
 import io.github.chuck852.linksonda.domain.ProfileId
@@ -35,6 +37,7 @@ import io.github.chuck852.linksonda.network.IcmpProbeRunner
 import io.github.chuck852.linksonda.network.ProbeExecutionService
 import io.github.chuck852.linksonda.network.ProbeLocalNetworkAccess
 import io.github.chuck852.linksonda.network.ProbeRunnerRegistry
+import io.github.chuck852.linksonda.network.UserHttpsApprovals
 import io.github.chuck852.linksonda.network.SecureDnsProbeRunner
 import io.github.chuck852.linksonda.network.SocketProbeRunner
 import io.github.chuck852.linksonda.settings.DataStoreSettingsStorage
@@ -83,6 +86,7 @@ class LinkSondaApplication : Application() {
     }
 
     val profileRepository by lazy { RoomProfileRepository(database) }
+    internal val userHttpsApprovals by lazy { UserHttpsApprovals(this) }
     internal val profiles by lazy {
         profileRepository.observeStoredProfiles().stateIn(applicationScope, SharingStarted.Eagerly, emptyList())
     }
@@ -115,6 +119,7 @@ class LinkSondaApplication : Application() {
             policyIndex = executionCatalog,
             policy = policy,
             effectiveLimits = { identity -> monitoringFixtureLimits(identity, policy.limitsFor(identity)) },
+            userHttpsApproved = userHttpsApprovals::allows,
         )
     }
 
@@ -126,11 +131,30 @@ class LinkSondaApplication : Application() {
     }
     private val endpointResolver = CatalogProbeEndpointResolver(executionCatalog)
 
-    internal fun isBackgroundApproved(config: ProbeConfig): Boolean = runCatching {
+    private fun isBackgroundApproved(config: ProbeConfig, approvedKeys: Set<String>): Boolean = runCatching {
         val endpoint = endpointResolver.resolve(config)
-        endpoint.identity.approval == ProbeEndpointApproval.BACKGROUND_APPROVED &&
-            endpoint.targetKey in endpoint.identity.allowedTargets
+        when (endpoint.identity.approval) {
+            ProbeEndpointApproval.BACKGROUND_APPROVED -> endpoint.targetKey in endpoint.identity.allowedTargets
+            ProbeEndpointApproval.MANUAL_ONLY ->
+                userHttpsApprovals.candidate(config)?.targetKey in approvedKeys
+            else -> false
+        }
     }.getOrDefault(false)
+
+    internal fun hasMonitoringTargets(profile: MonitoringProfile, approvedKeys: Set<String>): Boolean =
+        profile.preset.probes.any { it.id !in profile.disabledProbeIds && isBackgroundApproved(it, approvedKeys) }
+
+    internal suspend fun setSavedHttpsApproval(
+        profileId: ProfileId,
+        probe: ProbeKey,
+        targetKey: String,
+        approved: Boolean,
+    ): Boolean {
+        val current = profileRepository.readProfile(profileId)?.preset?.probes?.firstOrNull { it.key == probe }
+            ?: return false
+        if (userHttpsApprovals.candidate(current)?.targetKey != targetKey) return false
+        return userHttpsApprovals.update(targetKey, approved)
+    }
 
     private val localNetworkAccess by lazy { ProbeLocalNetworkAccess.android(this) }
     private val runnerRegistry by lazy { productionRunnerRegistry(localNetworkAccess) }
@@ -196,14 +220,13 @@ class LinkSondaApplication : Application() {
             elapsedMillis = SystemClock::elapsedRealtime,
             jitterMillis = { maximum -> Random.nextLong(maximum + 1) },
             loadProfile = profileRepository::readProfile,
-            isApproved = ::isBackgroundApproved,
+            isApproved = { isBackgroundApproved(it, userHttpsApprovals.approvedKeys.value) },
             runProbe = probeExecutionCoordinator::runBackground,
         )
-        val eligibleProfiles = profiles.map { stored ->
-            stored.filter { entry ->
-                val profile = entry.definition
-                profile.preset.probes.any { it.id !in profile.disabledProbeIds && isBackgroundApproved(it) }
-            }.mapTo(mutableSetOf()) { it.definition.id }
+        val eligibleProfiles = combine(profiles, userHttpsApprovals.approvedKeys) { stored, approvedKeys ->
+            stored.mapNotNullTo(mutableSetOf()) { entry ->
+                entry.definition.id.takeIf { hasMonitoringTargets(entry.definition, approvedKeys) }
+            }
         }.distinctUntilChanged()
         MonitoringController(this, scheduler, network, selectedProfile, eligibleProfiles)
     }

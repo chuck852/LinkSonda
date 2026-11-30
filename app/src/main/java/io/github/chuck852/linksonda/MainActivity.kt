@@ -114,14 +114,13 @@ class MainActivity : ComponentActivity() {
             val statusNetwork by application.statusNetwork.collectAsState()
             val profileStatus by application.profileStatus.collectAsState()
             val monitoringState by application.monitoring.state.collectAsState()
+            val approvedHttpsKeys by application.userHttpsApprovals.approvedKeys.collectAsState()
             val activeStoredProfile = remember(storedProfiles, settings.selectedProfileId) {
                 storedProfiles.firstOrNull { it.definition.id.value == settings.selectedProfileId }
             }
             val activeProfile = activeStoredProfile?.definition
-            val monitoringEligible = remember(activeProfile) {
-                activeProfile?.let { profile ->
-                    profile.preset.probes.any { it.id !in profile.disabledProbeIds && application.isBackgroundApproved(it) }
-                } == true
+            val monitoringEligible = remember(activeProfile, approvedHttpsKeys) {
+                activeProfile?.let { application.hasMonitoringTargets(it, approvedHttpsKeys) } == true
             }
             val currentStatus = remember(profileStatus, activeStoredProfile, statusNetwork) {
                 profileStatus?.takeIf { it.sessionId == statusNetwork?.id }
@@ -191,6 +190,10 @@ class MainActivity : ComponentActivity() {
                 networkKnownOffline = activeNetworkContext.knownOffline,
                 monitoringState = monitoringState,
                 monitoringEligible = monitoringEligible,
+                approvedHttpsKeys = approvedHttpsKeys,
+                httpsApprovalTarget = application.userHttpsApprovals::candidate,
+                onSetHttpsApproval = application::setSavedHttpsApproval,
+                onRevokeHttpsApproval = { application.userHttpsApprovals.update(it, false) },
                 monitoringActions = MonitoringActions(
                     start = activeProfile?.let { profile ->
                         { scope.launch { application.monitoring.start(profile.id) } }

@@ -61,6 +61,7 @@ fun InconclusiveReason.label(): Int = when (this) {
     InconclusiveReason.DOZE -> R.string.inconclusive_doze
     InconclusiveReason.NETWORK_CHANGED -> R.string.inconclusive_network_changed
     InconclusiveReason.PERMISSION_DENIED -> R.string.inconclusive_permission_denied
+    InconclusiveReason.BACKGROUND_REDIRECT_BLOCKED -> R.string.inconclusive_background_redirect_blocked
 }
 
 @StringRes
