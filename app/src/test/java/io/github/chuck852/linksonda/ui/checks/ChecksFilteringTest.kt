@@ -1,7 +1,15 @@
 package io.github.chuck852.linksonda.ui.checks
 
 import androidx.compose.runtime.saveable.SaverScope
+import io.github.chuck852.linksonda.domain.DiagnosticFacts
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DiagnosticStage
+import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpExpectation
+import io.github.chuck852.linksonda.domain.HttpObservation
+import io.github.chuck852.linksonda.domain.ProbeObservations
+import io.github.chuck852.linksonda.domain.StageFact
+import io.github.chuck852.linksonda.domain.StageOutcome
 import io.github.chuck852.linksonda.domain.HttpMethod
 import io.github.chuck852.linksonda.domain.NetworkId
 import io.github.chuck852.linksonda.domain.ProbeConfig
@@ -20,6 +28,7 @@ import java.net.URI
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,6 +70,26 @@ class ChecksFilteringTest {
         freshness = ProbeFreshness.STALE,
     )
     private val items = listOf(https, tcp, dns)
+
+    @Test
+    fun noResponseShowsOnlyAnObservedTerminalStage() {
+        val tls = StageFact(DiagnosticStage.TLS, StageOutcome.SUCCEEDED, DiagnosticSource.TLS_PROVIDER)
+        val http = StageFact(DiagnosticStage.HTTP, StageOutcome.INTERRUPTED, DiagnosticSource.HTTP_CLIENT)
+        val timeout = requireNotNull(https.lastCompleted).copy(
+            outcome = ProbeOutcome.Failed(FailureReason.TIMEOUT),
+            diagnosticFacts = DiagnosticFacts(stages = listOf(tls, http)),
+        )
+        assertEquals(ObservedResult.NO_RESPONSE, timeout.observedResult)
+        assertEquals(DiagnosticStage.HTTP, timeout.noResponseStage)
+        assertNull(timeout.copy(diagnosticFacts = DiagnosticFacts(stages = listOf(http, tls))).noResponseStage)
+        assertNull(timeout.copy(diagnosticFacts = null).noResponseStage)
+        val received = timeout.copy(
+            outcome = ProbeOutcome.Failed(FailureReason.UNEXPECTED_HTTP_STATUS),
+            observations = ProbeObservations(http = HttpObservation(500)),
+        )
+        assertEquals(ObservedResult.RESPONSE_ERROR, received.observedResult)
+        assertNull(received.noResponseStage)
+    }
 
     @Test
     fun queryMatchesNameGroupTargetAndProtocol() {

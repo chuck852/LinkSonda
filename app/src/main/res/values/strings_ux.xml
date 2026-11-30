@@ -37,4 +37,5 @@
     <string name="detail_proxy_peer">Proxy peer IP</string>
     <string name="editor_network_control">Use as a network control</string>
     <string name="check_network_control_role">Network control</string>
+    <string name="observed_failure_stage">%1$s · %2$s · %3$s</string>
 </resources>

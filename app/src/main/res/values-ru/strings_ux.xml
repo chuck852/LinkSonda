@@ -41,4 +41,5 @@
     <string name="detail_proxy_peer">IP прокси</string>
     <string name="editor_network_control">Учитывать в оценке сети</string>
     <string name="check_network_control_role">Сетевой контроль</string>
+    <string name="observed_failure_stage">%1$s · %2$s · %3$s</string>
 </resources>

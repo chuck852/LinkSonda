@@ -3,11 +3,14 @@ package io.github.chuck852.linksonda.ui.checks
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.chuck852.linksonda.R
+import io.github.chuck852.linksonda.domain.DiagnosticStage
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.InconclusiveReason
 import io.github.chuck852.linksonda.domain.ProbeFreshness
 import io.github.chuck852.linksonda.domain.ProbeOutcome
+import io.github.chuck852.linksonda.domain.ProbePhase
 import io.github.chuck852.linksonda.domain.ProbeResult
+import io.github.chuck852.linksonda.domain.StageOutcome
 
 internal enum class ObservedResult(val label: Int) {
     NO_RESPONSE(R.string.observed_no_response),
@@ -45,6 +48,15 @@ internal val ProbeResult.Completed.observedResult: ObservedResult
         else -> ObservedResult.NOT_CHECKED
     }
 
+internal val ProbeResult.Completed.noResponseStage: DiagnosticStage?
+    get() = if (observedResult == ObservedResult.NO_RESPONSE) {
+        diagnosticFacts?.stages?.lastOrNull()?.takeIf {
+            it.outcome == StageOutcome.FAILED || it.outcome == StageOutcome.INTERRUPTED
+        }?.stage
+    } else {
+        null
+    }
+
 @Composable
 internal fun ProbeListItem.observedResultText(): String {
     if (!isEnabled) return stringResource(R.string.probe_disabled)
@@ -63,7 +75,21 @@ internal fun ProbeResult.Completed.observedResultText(): String {
     if (httpStatus != null && category != ObservedResult.NOT_CHECKED) return stringResource(R.string.observed_http_response, label, httpStatus)
     val failure = outcome as? ProbeOutcome.Failed
     if (failure != null && category == ObservedResult.NO_RESPONSE) {
-        return stringResource(R.string.observed_failure_reason, label, stringResource(failure.reason.label()))
+        val reason = stringResource(failure.reason.label())
+        val stage = noResponseStage
+        return if (stage == null) {
+            stringResource(R.string.observed_failure_reason, label, reason)
+        } else {
+            stringResource(R.string.observed_failure_stage, label, reason, stringResource(stage.label()))
+        }
     }
     return label
+}
+
+private fun DiagnosticStage.label(): Int = when (this) {
+    DiagnosticStage.DNS -> ProbePhase.DNS.label()
+    DiagnosticStage.CONNECT -> ProbePhase.TCP_CONNECT.label()
+    DiagnosticStage.TLS -> ProbePhase.TLS_HANDSHAKE.label()
+    DiagnosticStage.HTTP -> R.string.protocol_http
+    DiagnosticStage.ICMP -> R.string.protocol_icmp
 }
