@@ -1184,7 +1184,13 @@ private fun AppRoute.title(): String = when (this) {
     }
 
     is AppRoute.ProfileEditor -> stringResource(R.string.profile_editor_title)
-    is AppRoute.CompositeReport -> stringResource(R.string.composite_report_title)
+    is AppRoute.CompositeReport -> stringResource(
+        if (LocalDensity.current.fontScale >= 1.5f) {
+            R.string.composite_report_short_title
+        } else {
+            R.string.composite_report_title
+        },
+    )
     AppRoute.Settings -> stringResource(R.string.top_bar_settings)
 }
 

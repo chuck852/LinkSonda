@@ -1,4 +1,5 @@
 <resources>
+    <string name="composite_report_short_title">Report</string>
     <string name="composite_first_run_description">An editable profile for a limited network check.</string>
     <string name="composite_open_latest">Last availability report</string>
     <string name="composite_run_extended">Run extended check</string>
