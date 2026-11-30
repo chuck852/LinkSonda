@@ -56,6 +56,8 @@ data class MonitoringProfile(
     val notifications: NotificationSettings,
     val disabledProbeIds: Set<ProbeId> = emptySet(),
     val networkControlProbeIds: Set<ProbeId> = emptySet(),
+    val template: ProfileTemplateLink? = null,
+    val extendedProbeIds: Set<ProbeId> = emptySet(),
 ) {
     init {
         require(name.isNotBlank())
@@ -63,6 +65,7 @@ data class MonitoringProfile(
         require(groups.all { configuredIds.containsAll(it.probeIds) })
         require(configuredIds.containsAll(disabledProbeIds)) { "Disabled probes must belong to the profile" }
         require(configuredIds.containsAll(networkControlProbeIds)) { "Network controls must belong to the profile" }
+        require(configuredIds.containsAll(extendedProbeIds)) { "Extended checks must belong to the profile" }
         require(groups.map { it.name }.distinct().size == groups.size) { "Group names must be unique" }
     }
 }

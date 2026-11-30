@@ -171,6 +171,9 @@ interface ProbeResultDao {
     )
     fun observeDiagnosticSession(sessionId: String, origin: String, pointId: String): Flow<List<ProbeResultEntity>>
 
+    @Query("SELECT * FROM probe_results WHERE diagnostic_session_id IN (:sessionIds) ORDER BY recorded_at, id")
+    suspend fun readForSessions(sessionIds: List<String>): List<ProbeResultEntity>
+
     @Insert
     suspend fun insert(result: ProbeResultEntity): Long
 
@@ -179,6 +182,12 @@ interface ProbeResultDao {
 
     @Query("DELETE FROM probe_results")
     suspend fun deleteAll(): Int
+
+    @Query(
+        "DELETE FROM probe_results WHERE diagnostic_session_id IS NULL OR diagnostic_session_id NOT IN " +
+            "(SELECT id FROM composite_runs WHERE state = 'RUNNING')",
+    )
+    suspend fun deleteHistory(): Int
 }
 
 @Dao
