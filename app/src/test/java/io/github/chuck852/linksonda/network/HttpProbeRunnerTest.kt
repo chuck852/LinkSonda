@@ -1,5 +1,6 @@
 package io.github.chuck852.linksonda.network
 
+import io.github.chuck852.linksonda.catalog.BuiltInCatalogExecutionSource
 import io.github.chuck852.linksonda.domain.AdmissionDecision
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.HttpExpectation
@@ -559,6 +560,33 @@ class HttpProbeRunnerTest {
             val persisted = FileAdmissionStore(attemptFile).snapshot()
             // One DNS lookup and one TCP connection cover the entire HTTP hop.
             assertEquals(2, persisted.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+        }
+    }
+
+    @Test
+    fun gatewayPersistsOneHttpsAttemptAndObservedBodyBytes() = runBlocking {
+        val body = "controlled marker".toByteArray()
+        LocalHttpServer(https = true) { HttpResponseSpec(status = 200, body = body) }.use { server ->
+            val request = probeRunRequest(httpRequest(server.url("/"), bodyMarker = "marker"), 3.seconds)
+            val storeFile = File(temporary.newFolder(), "admission.json")
+            val controller = AdmissionController(FileAdmissionStore(storeFile), BuiltInCatalogExecutionSource, clock = clock)
+            val service = ProbeExecutionService(
+                registry = ProbeRunnerRegistry(mapOf(ProbeRequest.Http::class to runner(trustTestTls = true))),
+                captureNetwork = { ProbeNetworkSession(request.network) { true } },
+                resolver = CatalogProbeEndpointResolver(),
+                gate = controller,
+                clock = clock,
+            )
+
+            val result = completed(service.execute(request.config, request.mode).result)
+            assertEquals(ProbeOutcome.Matched, result.outcome)
+            assertNotNull(result.timing.phases[ProbePhase.TLS_HANDSHAKE])
+            assertEquals(1, server.calls().size)
+
+            val ledger = FileAdmissionStore(storeFile).snapshot()
+            assertEquals(1, ledger.count(GLOBAL_ADMISSION_SCOPE, fixedNow.minusSeconds(60)))
+            assertEquals(body.size.toLong(), ledger.transfers.values.single().receivedBytes)
+            assertEquals(0L, ledger.transfers.values.single().sentBytes)
         }
     }
 

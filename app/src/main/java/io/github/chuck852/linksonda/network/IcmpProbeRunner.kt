@@ -1,6 +1,9 @@
 package io.github.chuck852.linksonda.network
 
 import io.github.chuck852.linksonda.domain.AdmissionDecision
+import io.github.chuck852.linksonda.domain.DiagnosticSource
+import io.github.chuck852.linksonda.domain.DiagnosticStage
+import io.github.chuck852.linksonda.domain.StageOutcome
 import io.github.chuck852.linksonda.domain.FailureReason
 import io.github.chuck852.linksonda.domain.IcmpObservation
 import io.github.chuck852.linksonda.domain.InconclusiveReason
@@ -257,16 +260,23 @@ internal class IcmpProbeRunner internal constructor(
         startNanos: Long,
         state: RunState,
         outcome: ProbeOutcome,
-    ): ProbeResult.Completed = ProbeResult.Completed(
-        context = request.context,
-        recordedAt = Instant.now(),
-        timing = ProbeTiming(elapsed = (System.nanoTime() - startNanos).nanoseconds),
-        outcome = outcome,
-        observations = ProbeObservations(
-            connectedIpFamily = state.connectedIpFamily,
-            icmp = observation(state),
-        ),
-    )
+    ): ProbeResult.Completed {
+        if (state.received > 0) {
+            request.diagnostics.stage(DiagnosticStage.ICMP, DiagnosticSource.PING_PROCESS, StageOutcome.RESPONSE)
+        } else {
+            request.diagnostics.stageFailure(DiagnosticStage.ICMP, DiagnosticSource.PING_PROCESS, outcome)
+        }
+        return ProbeResult.Completed(
+            context = request.context,
+            recordedAt = Instant.now(),
+            timing = ProbeTiming(elapsed = (System.nanoTime() - startNanos).nanoseconds),
+            outcome = outcome,
+            observations = ProbeObservations(
+                connectedIpFamily = state.connectedIpFamily,
+                icmp = observation(state),
+            ),
+        )
+    }
 
     private fun observation(state: RunState): IcmpObservation? {
         if (state.sent == 0 || state.unknownPackets > 0) return null

@@ -303,7 +303,7 @@ class RoomProbeStatusTest {
 
     private suspend fun withDiskDatabase(name: String, block: suspend (LinkSondaDatabase) -> Unit) {
         val opened = Room.databaseBuilder(context, LinkSondaDatabase::class.java, name)
-            .addMigrations(LinkSondaDatabase.MIGRATION_2_3)
+            .addMigrations(LinkSondaDatabase.MIGRATION_2_3, LinkSondaDatabase.MIGRATION_3_4)
             .build()
         try {
             block(opened)
